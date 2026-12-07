@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: he-thong-quan-ly-kho
+    name: rxwanpt11
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
