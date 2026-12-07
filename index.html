@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản Lý Kho — Nhập · Xuất · Tồn</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232563eb'/%3E%3Ctext x='16' y='22' text-anchor='middle' fill='white' font-family='system-ui,sans-serif' font-weight='800' font-size='18'%3EK%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css?v=8" />
+</head>
+<body>
+  <div class="app-shell">
+    <div class="sidebar-overlay" id="sidebar-overlay"></div>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo">K</div>
+        <div>
+          <div class="brand-title">Quản Lý Kho</div>
+          <div class="brand-sub">Nhập · Xuất · Tồn</div>
+        </div>
+      </div>
+
+      <nav class="nav-scroll">
+        <button class="nav-btn active" data-route="dashboard">
+          <span data-ico="dashboard"></span>
+          <span>Tổng quan</span>
+          <span class="nav-badge" id="nav-alert-badge" style="display:none">0</span>
+        </button>
+
+        <button class="nav-btn" data-route="PN">
+          <span data-ico="arrowDownLeft"></span>
+          <span>Phiếu Nhập</span>
+        </button>
+
+        <button class="nav-btn" data-route="PX">
+          <span data-ico="arrowUpRight"></span>
+          <span>Phiếu Xuất</span>
+        </button>
+
+        <button class="nav-btn" data-route="ops">
+          <span data-ico="repeat"></span>
+          <span>Chuyển kho &amp; Kiểm kê</span>
+        </button>
+
+        <button class="nav-btn" data-route="reports">
+          <span data-ico="barChart"></span>
+          <span>Báo cáo N - X - T</span>
+        </button>
+
+        <button class="nav-btn" data-route="catalog">
+          <span data-ico="package"></span>
+          <span>Hàng hóa &amp; Danh mục</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-sm" id="sb-open-settings" style="width:100%;background:#1e293b;border-color:#334155;color:#e2e8f0">
+          <span data-ico="settings" data-size="14"></span> Sao lưu &amp; Cài đặt
+        </button>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Mở menu">
+            <span data-ico="menu" data-size="18"></span>
+          </button>
+          <h1 class="page-title" id="topbar-title">Tổng quan</h1>
+        </div>
+
+        <div class="topbar-actions">
+          <button class="btn btn-success btn-sm" id="quick-btn-pn">
+            <span data-ico="plus" data-size="14"></span> Nhập kho
+          </button>
+          <button class="btn btn-primary btn-sm" id="quick-btn-px">
+            <span data-ico="plus" data-size="14"></span> Xuất kho
+          </button>
+        </div>
+      </header>
+
+      <main class="content-body" id="view-root">
+        <div class="muted tc" style="padding:40px">Đang tải dữ liệu...</div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop hidden" id="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" id="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-title"></h3>
+        <button class="btn btn-xs" id="modal-close-x" aria-label="Đóng">
+          <span data-ico="x" data-size="15"></span>
+        </button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+      <div class="modal-footer" id="modal-footer"></div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toast-stack"></div>
+  <div id="print-root"></div>
+
+  <script src="src/icons.js?v=8"></script>
+  <script>
+    document.querySelectorAll('[data-ico]').forEach(function (el) {
+      var name = el.getAttribute('data-ico');
+      var size = parseInt(el.getAttribute('data-size') || '16', 10);
+      el.innerHTML = KhoIcons.svg(name, size);
+    });
+  </script>
+  <script src="src/utils.js?v=8"></script>
+  <script src="src/storage.js?v=8"></script>
+  <script src="src/sample-data.js?v=8"></script>
+  <script src="src/inventory-engine.js?v=8"></script>
+  <script src="src/xlsx-engine.js?v=8"></script>
+  <script src="src/print-templates.js?v=8"></script>
+  <script src="src/ui-components.js?v=8"></script>
+  <script src="src/views-dashboard.js?v=8"></script>
+  <script src="src/views-master.js?v=8"></script>
+  <script src="src/views-documents.js?v=8"></script>
+  <script src="src/views-reports.js?v=8"></script>
+  <script src="src/app.js?v=8"></script>
+</body>
+</html>
