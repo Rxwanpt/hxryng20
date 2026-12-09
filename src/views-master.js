@@ -24,6 +24,7 @@
     container.innerHTML = `
       <div class="subtabs" id="master-subtabs">
         <button class="subtab-btn ${activeTab === 'products' ? 'active' : ''}" data-mtab="products">Hàng hóa (${state.products.length})</button>
+        <button class="subtab-btn ${activeTab === 'opening' ? 'active' : ''}" data-mtab="opening">Số dư đầu kỳ</button>
         <button class="subtab-btn ${activeTab === 'warehouses' ? 'active' : ''}" data-mtab="warehouses">Kho hàng (${state.warehouses.length})</button>
         <button class="subtab-btn ${activeTab === 'partners' ? 'active' : ''}" data-mtab="partners">NCC &amp; Người nhận (${state.partners.length})</button>
       </div>
@@ -37,7 +38,9 @@
     });
 
     const bodyEl = container.querySelector('#master-tab-body');
-    if (activeTab === 'warehouses') {
+    if (activeTab === 'opening') {
+      renderOpeningBalances(bodyEl, ctx, state, uiState, e);
+    } else if (activeTab === 'warehouses') {
       renderWarehouses(bodyEl, ctx, state, ledger, e);
     } else if (activeTab === 'partners') {
       renderPartners(bodyEl, ctx, state, uiState, e);
@@ -993,6 +996,459 @@
         };
       },
     });
+  }
+
+  /**
+   * Áp dụng bảng Số dư đầu kỳ cho 1 kho vào draft state (kiểm tra không âm tồn kho).
+   * Trả về { ok: true, count, totalQty, totalValue } hoặc { ok: false, error }.
+   */
+  ViewsMaster.applyOpeningBalances = function (draft, warehouseId, docDate, entriesByProduct) {
+    if (!warehouseId) return { ok: false, error: 'Vui lòng chọn Kho.' };
+    if (!docDate) return { ok: false, error: 'Vui lòng chọn Ngày chốt đầu kỳ.' };
+
+    const wh = (draft.warehouses || []).find(function (w) { return w.id === warehouseId; });
+    const productsById = {};
+    (draft.products || []).forEach(function (p) { productsById[p.id] = p; });
+
+    const existingIdx = (draft.documents || []).findIndex(function (d) {
+      return d.type === 'DK' && d.status === 'APPROVED' && d.warehouseId === warehouseId;
+    });
+    const existingDoc = existingIdx >= 0 ? draft.documents[existingIdx] : null;
+
+    const lines = [];
+    let totalQty = 0;
+    let totalValue = 0;
+
+    (draft.products || []).forEach(function (p) {
+      const entry = entriesByProduct[p.id];
+      if (!entry) return;
+      const qty = Number(entry.qty) || 0;
+      const unitPrice = Number(entry.unitPrice) || 0;
+      if (qty < 0 || unitPrice < 0) return;
+      if (qty === 0) return;
+
+      const total = Math.round(qty * unitPrice);
+      totalQty = Math.round((totalQty + qty) * 1000) / 1000;
+      totalValue += total;
+      lines.push({
+        id: KhoUtils.uid('ln'),
+        productId: p.id,
+        qty: qty,
+        unitPrice: unitPrice,
+        total: total,
+        warehouseId: warehouseId,
+        locationText: KhoUtils.formatLocation(p),
+        note: String(entry.note || '').trim(),
+      });
+    });
+
+    const nextDocs = (draft.documents || []).filter(function (d) {
+      return !(d.type === 'DK' && d.status === 'APPROVED' && d.warehouseId === warehouseId);
+    });
+
+    if (lines.length > 0) {
+      const whCode = wh && wh.code ? wh.code : 'KHO';
+      const newDoc = {
+        id: existingDoc ? existingDoc.id : KhoUtils.uid('doc'),
+        type: 'DK',
+        docNo: existingDoc ? existingDoc.docNo : `DK-${whCode}`,
+        docDate: docDate,
+        supplierId: '',
+        warehouseId: warehouseId,
+        status: 'APPROVED',
+        note: 'Bảng số dư đầu kỳ',
+        createdBy: (draft.settings && draft.settings.currentOperator) || 'Thủ kho',
+        createdAt: existingDoc ? existingDoc.createdAt : new Date().toISOString(),
+        approvedAt: new Date().toISOString(),
+        lines: lines,
+      };
+      nextDocs.push(newDoc);
+    }
+
+    const simulated = KhoEngine.replayLedger(Object.assign({}, draft, { documents: nextDocs }));
+    if (simulated.negativeViolation) {
+      const v = simulated.negativeViolation;
+      return {
+        ok: false,
+        error: `Không thể lưu vì mặt hàng [${v.sku} - ${v.productName}] tại ${v.warehouseName} đã có phiếu xuất/chuyển kho [${v.docNo}] ngày ${KhoUtils.formatDateVN(v.docDate)}, nếu sửa đầu kỳ sẽ bị âm ${KhoUtils.formatQty(v.balanceQty)}.`,
+      };
+    }
+
+    draft.documents = nextDocs;
+
+    // Gợi ý cập nhật giá nhập tham khảo cho các mặt hàng chưa có giá nếu user vừa nhập đơn giá đầu kỳ
+    draft.products = (draft.products || []).map(function (p) {
+      const entry = entriesByProduct[p.id];
+      if (entry && Number(entry.qty) > 0 && Number(entry.unitPrice) > 0 && !(Number(p.refImportPrice) > 0)) {
+        return Object.assign({}, p, { refImportPrice: Number(entry.unitPrice) });
+      }
+      return p;
+    });
+
+    return {
+      ok: true,
+      count: lines.length,
+      totalQty: totalQty,
+      totalValue: totalValue,
+      whName: wh ? wh.name : warehouseId,
+    };
+  };
+
+  function renderOpeningBalances(container, ctx, state, uiState, e) {
+    const warehouses = state.warehouses || [];
+    if (warehouses.length === 0) {
+      container.innerHTML = `<div class="panel"><div class="panel-body tc muted" style="padding:28px">Vui lòng tạo ít nhất 1 Kho hàng trước khi nhập số dư đầu kỳ.</div></div>`;
+      return;
+    }
+
+    const obState = uiState.opening || (uiState.opening = {
+      warehouseId: warehouses[0].id,
+      initializedWh: '',
+      docDate: KhoUtils.firstDayOfMonthISO(),
+      search: '',
+      onlyNonZero: false,
+      page: 1,
+      dirty: false,
+      draftMap: {},
+    });
+
+    if (!warehouses.some(function (w) { return w.id === obState.warehouseId; })) {
+      obState.warehouseId = warehouses[0].id;
+      obState.initializedWh = '';
+    }
+
+    function loadWarehouseDraft(whId) {
+      const dkDoc = (state.documents || []).find(function (d) {
+        return d.type === 'DK' && d.status === 'APPROVED' && d.warehouseId === whId;
+      });
+      const map = {};
+      if (dkDoc && Array.isArray(dkDoc.lines)) {
+        dkDoc.lines.forEach(function (ln) {
+          map[ln.productId] = {
+            qty: Number(ln.qty) || 0,
+            unitPrice: Number(ln.unitPrice) || 0,
+            note: ln.note || '',
+          };
+        });
+      }
+      obState.initializedWh = whId;
+      obState.docDate = dkDoc && dkDoc.docDate ? dkDoc.docDate : KhoUtils.firstDayOfMonthISO();
+      obState.draftMap = map;
+      obState.dirty = false;
+    }
+
+    if (obState.initializedWh !== obState.warehouseId) {
+      loadWarehouseDraft(obState.warehouseId);
+    }
+
+    const whOptions = warehouses.map(function (w) {
+      return `<option value="${e(w.id)}" ${obState.warehouseId === w.id ? 'selected' : ''}>${e(w.name)}</option>`;
+    }).join('');
+
+    const searchNorm = KhoUtils.normalizeText(obState.search || '');
+    const products = state.products || [];
+
+    function calcSummary() {
+      let count = 0;
+      let totalQty = 0;
+      let totalVal = 0;
+      products.forEach(function (p) {
+        const d = obState.draftMap[p.id];
+        if (!d) return;
+        const q = Number(d.qty) || 0;
+        const pr = Number(d.unitPrice) || 0;
+        if (q > 0) {
+          count++;
+          totalQty = Math.round((totalQty + q) * 1000) / 1000;
+          totalVal += Math.round(q * pr);
+        }
+      });
+      return { count: count, totalQty: totalQty, totalVal: totalVal };
+    }
+
+    const filtered = products.filter(function (p) {
+      const entry = obState.draftMap[p.id];
+      const q = entry ? (Number(entry.qty) || 0) : 0;
+      if (obState.onlyNonZero && q <= 0) return false;
+      if (searchNorm) {
+        const hay = KhoUtils.normalizeText(`${p.sku} ${p.name} ${p.unit} ${p.locationShelf || ''} ${p.locationBox || ''}`);
+        if (!hay.includes(searchNorm)) return false;
+      }
+      return true;
+    });
+
+    const pg = KhoUI.paginate(filtered, obState.page, 30);
+    obState.page = pg.page;
+    const summary = calcSummary();
+
+    container.innerHTML = `
+      <div class="panel">
+        <div class="panel-header">
+          <h2 class="panel-title">${KhoIcons.svg('clipboardCheck', 17)}<span>Bảng nhập Số dư đầu kỳ</span></h2>
+          <div class="toolbar-group">
+            <button class="btn btn-sm" id="ob-add-product">${KhoIcons.svg('plus', 14)} Thêm mặt hàng</button>
+            <button class="btn btn-primary btn-sm" id="ob-save-btn">${KhoIcons.svg('check', 14)} Lưu số dư đầu kỳ</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="toolbar" style="background:#f8fafc;padding:10px 12px;border-radius:8px;border:1px solid var(--border)">
+            <div class="toolbar-group">
+              <div class="field" style="width:190px">
+                <label class="field-label">Kho hàng</label>
+                <select class="select select-sm" id="ob-wh">${whOptions}</select>
+              </div>
+              <div class="field" style="width:150px">
+                <label class="field-label">Ngày chốt đầu kỳ</label>
+                <input class="input input-sm" type="date" id="ob-date" value="${e(obState.docDate)}" />
+              </div>
+              <div class="field" style="width:230px">
+                <label class="field-label">Tìm mã / tên hàng</label>
+                <div class="search-wrap">
+                  ${KhoIcons.svg('search', 14)}
+                  <input class="input input-sm" id="ob-search" placeholder="Mã hàng, tên hàng..." value="${e(obState.search)}" />
+                </div>
+              </div>
+            </div>
+            <div class="toolbar-group" style="align-self:flex-end">
+              <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;padding:4px 8px">
+                <input type="checkbox" id="ob-nonzero" ${obState.onlyNonZero ? 'checked' : ''} />
+                Chỉ hiện mã có SL &gt; 0
+              </label>
+            </div>
+          </div>
+
+          <div class="toolbar" style="margin-bottom:8px">
+            <div class="toolbar-group" id="ob-summary" style="font-size:13px">
+              <span>Đã nhập: <strong>${summary.count}</strong> mã</span>
+              <span>·</span>
+              <span>Tổng SL: <strong>${KhoUtils.formatQty(summary.totalQty)}</strong></span>
+              <span>·</span>
+              <span>Tổng giá trị: <strong style="color:#1e3a5f">${KhoUtils.formatMoney(summary.totalVal)} đ</strong></span>
+            </div>
+            <div id="ob-dirty-badge">
+              ${obState.dirty ? '<span class="badge badge-warning">Có thay đổi chưa lưu</span>' : '<span class="badge badge-success">Đã đồng bộ sổ kho</span>'}
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="erp-table">
+              <thead>
+                <tr>
+                  <th class="tc" style="width:42px">STT</th>
+                  <th style="width:115px">Mã hàng</th>
+                  <th>Tên hàng</th>
+                  <th class="tc" style="width:68px">ĐVT</th>
+                  <th class="tr" style="width:125px">SL đầu kỳ</th>
+                  <th class="tr" style="width:145px">Đơn giá đầu kỳ</th>
+                  <th class="tr" style="width:145px">Thành tiền</th>
+                  <th style="width:170px">Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${products.length === 0 ? `
+                  <tr><td colspan="8" class="tc muted" style="padding:26px">Chưa có mặt hàng nào. Bấm <strong>+ Thêm mặt hàng</strong> ở trên để tạo hàng hóa trước.</td></tr>
+                ` : filtered.length === 0 ? `
+                  <tr><td colspan="8" class="tc muted" style="padding:22px">Không có mặt hàng nào khớp bộ lọc.</td></tr>
+                ` : pg.items.map(function (p, idx) {
+                  const d = obState.draftMap[p.id];
+                  const qtyVal = d && d.qty > 0 ? d.qty : '';
+                  const priceVal = d ? d.unitPrice : (p.refImportPrice || 0);
+                  const lineTotal = d && d.qty > 0 ? Math.round((Number(d.qty) || 0) * (Number(d.unitPrice) || 0)) : 0;
+                  const noteVal = d ? (d.note || '') : '';
+                  return `
+                    <tr>
+                      <td class="tc muted">${pg.startIdx + idx + 1}</td>
+                      <td><button class="sku-link" data-ob-stock="${e(p.id)}">${e(p.sku)}</button></td>
+                      <td class="fw-600">${e(p.name)}</td>
+                      <td class="tc">${e(p.unit)}</td>
+                      <td>
+                        <input class="input input-sm num ob-qty" type="number" min="0" step="any"
+                          data-pid="${e(p.id)}" value="${qtyVal}" placeholder="0" />
+                      </td>
+                      <td>
+                        <input class="input input-sm num ob-price" type="number" min="0" step="any"
+                          data-pid="${e(p.id)}" value="${priceVal || ''}" placeholder="${p.refImportPrice || 0}" />
+                      </td>
+                      <td class="tr fw-700" data-ob-total="${e(p.id)}">${KhoUtils.formatMoney(lineTotal)}</td>
+                      <td>
+                        <input class="input input-sm ob-note" type="text"
+                          data-pid="${e(p.id)}" value="${e(noteVal)}" placeholder="Ghi chú..." />
+                      </td>
+                    </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+          ${KhoUI.renderPagerHTML('ob-pager', pg)}
+        </div>
+      </div>`;
+
+    function refreshLiveSummary() {
+      const s = calcSummary();
+      const sumEl = container.querySelector('#ob-summary');
+      if (sumEl) {
+        sumEl.innerHTML = `
+          <span>Đã nhập: <strong>${s.count}</strong> mã</span>
+          <span>·</span>
+          <span>Tổng SL: <strong>${KhoUtils.formatQty(s.totalQty)}</strong></span>
+          <span>·</span>
+          <span>Tổng giá trị: <strong style="color:#1e3a5f">${KhoUtils.formatMoney(s.totalVal)} đ</strong></span>`;
+      }
+      const badgeEl = container.querySelector('#ob-dirty-badge');
+      if (badgeEl) {
+        badgeEl.innerHTML = obState.dirty
+          ? '<span class="badge badge-warning">Có thay đổi chưa lưu</span>'
+          : '<span class="badge badge-success">Đã đồng bộ sổ kho</span>';
+      }
+    }
+
+    function ensureDraftEntry(pid) {
+      if (!obState.draftMap[pid]) {
+        const prod = products.find(function (x) { return x.id === pid; });
+        obState.draftMap[pid] = {
+          qty: 0,
+          unitPrice: prod ? (Number(prod.refImportPrice) || 0) : 0,
+          note: '',
+        };
+      }
+      return obState.draftMap[pid];
+    }
+
+    container.querySelectorAll('.ob-qty').forEach(function (inp) {
+      inp.oninput = function () {
+        const pid = inp.getAttribute('data-pid');
+        const entry = ensureDraftEntry(pid);
+        const qty = Math.max(0, Number(inp.value) || 0);
+        entry.qty = qty;
+        const priceInp = container.querySelector(`.ob-price[data-pid="${pid}"]`);
+        if (qty > 0 && !(Number(entry.unitPrice) > 0) && priceInp) {
+          const prod = products.find(function (x) { return x.id === pid; });
+          const suggested = prod ? (Number(prod.refImportPrice) || 0) : 0;
+          if (suggested > 0) {
+            entry.unitPrice = suggested;
+            priceInp.value = String(suggested);
+          }
+        }
+        obState.dirty = true;
+        const totalEl = container.querySelector(`[data-ob-total="${pid}"]`);
+        if (totalEl) totalEl.textContent = KhoUtils.formatMoney(Math.round(qty * (Number(entry.unitPrice) || 0)));
+        refreshLiveSummary();
+      };
+    });
+
+    container.querySelectorAll('.ob-price').forEach(function (inp) {
+      inp.oninput = function () {
+        const pid = inp.getAttribute('data-pid');
+        const entry = ensureDraftEntry(pid);
+        entry.unitPrice = Math.max(0, Number(inp.value) || 0);
+        obState.dirty = true;
+        const totalEl = container.querySelector(`[data-ob-total="${pid}"]`);
+        if (totalEl) totalEl.textContent = KhoUtils.formatMoney(Math.round((Number(entry.qty) || 0) * entry.unitPrice));
+        refreshLiveSummary();
+      };
+    });
+
+    container.querySelectorAll('.ob-note').forEach(function (inp) {
+      inp.oninput = function () {
+        const pid = inp.getAttribute('data-pid');
+        const entry = ensureDraftEntry(pid);
+        entry.note = inp.value;
+        obState.dirty = true;
+        refreshLiveSummary();
+      };
+    });
+
+    KhoUI.bindPager(container, 'ob-pager', function (p) {
+      obState.page = p;
+      ctx.rerender();
+    });
+
+    const whSel = container.querySelector('#ob-wh');
+    if (whSel) {
+      whSel.onchange = async function () {
+        const nextWh = whSel.value;
+        if (obState.dirty) {
+          const ok = await KhoUI.confirmDialog({
+            title: 'Chưa lưu số dư đầu kỳ',
+            message: 'Bạn có thay đổi chưa lưu ở kho hiện tại. Chuyển kho sẽ bỏ các thay đổi này, tiếp tục?',
+            danger: true,
+            confirmText: 'Chuyển kho',
+          });
+          if (!ok) {
+            whSel.value = obState.warehouseId;
+            return;
+          }
+        }
+        obState.warehouseId = nextWh;
+        obState.page = 1;
+        loadWarehouseDraft(nextWh);
+        ctx.rerender();
+      };
+    }
+
+    const dateInp = container.querySelector('#ob-date');
+    if (dateInp) {
+      dateInp.onchange = function () {
+        obState.docDate = dateInp.value;
+        obState.dirty = true;
+        refreshLiveSummary();
+      };
+    }
+
+    const searchInp = container.querySelector('#ob-search');
+    if (searchInp) {
+      searchInp.oninput = function () {
+        obState.search = searchInp.value;
+        obState.page = 1;
+        ctx.rerenderKeepFocus('ob-search', searchInp.selectionStart);
+      };
+    }
+
+    const nzChk = container.querySelector('#ob-nonzero');
+    if (nzChk) {
+      nzChk.onchange = function () {
+        obState.onlyNonZero = nzChk.checked;
+        obState.page = 1;
+        ctx.rerender();
+      };
+    }
+
+    container.querySelector('#ob-add-product').onclick = function () {
+      openProductModal(ctx, null);
+    };
+
+    container.querySelectorAll('[data-ob-stock]').forEach(function (btn) {
+      btn.onclick = function () {
+        ctx.openStockCard(btn.getAttribute('data-ob-stock'), obState.warehouseId);
+      };
+    });
+
+    container.querySelector('#ob-save-btn').onclick = function () {
+      if (!obState.docDate) {
+        KhoUI.toast('Vui lòng chọn Ngày chốt đầu kỳ.', 'warning');
+        return;
+      }
+      const probe = JSON.parse(JSON.stringify(ctx.state));
+      const checkRes = ViewsMaster.applyOpeningBalances(probe, obState.warehouseId, obState.docDate, obState.draftMap);
+      if (!checkRes.ok) {
+        KhoUI.toast(checkRes.error, 'error', 5200);
+        return;
+      }
+      obState.dirty = false;
+      obState.initializedWh = '';
+      ctx.mutateState(function (draft) {
+        const res = ViewsMaster.applyOpeningBalances(draft, obState.warehouseId, obState.docDate, obState.draftMap);
+        if (res.ok) {
+          ctx.pushAudit(
+            draft,
+            'SỐ DƯ ĐẦU KỲ',
+            'DK',
+            obState.warehouseId,
+            `Cập nhật số dư đầu kỳ (${res.whName}): ${res.count} mã, giá trị ${KhoUtils.formatMoney(res.totalValue)} đ`
+          );
+        }
+      }, `Đã lưu số dư đầu kỳ (${checkRes.count} mã hàng).`);
+    };
   }
 
   global.KhoViewMaster = ViewsMaster;

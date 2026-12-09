@@ -13,6 +13,7 @@
 
   function docTypePriority(type) {
     switch (type) {
+      case 'DK': return 0;
       case 'PN': return 1;
       case 'CK': return 2;
       case 'PX': return 3;
@@ -105,9 +106,10 @@
       if (maxDate && String(doc.docDate || '') > maxDate) break;
       const lines = Array.isArray(doc.lines) ? doc.lines : [];
 
-      if (doc.type === 'PN') {
-        const sup = partnersById[doc.supplierId];
-        const partnerText = sup ? sup.name : 'Nhập kho';
+      if (doc.type === 'DK' || doc.type === 'PN') {
+        const isOpening = doc.type === 'DK';
+        const sup = !isOpening ? partnersById[doc.supplierId] : null;
+        const partnerText = isOpening ? 'Số dư đầu kỳ' : (sup ? sup.name : 'Nhập kho');
         for (let li = 0; li < lines.length; li++) {
           const line = lines[li];
           const qty = Number(line.qty) || 0;
@@ -121,9 +123,10 @@
           events.push({
             docId: doc.id,
             docNo: doc.docNo,
-            docType: 'PN',
-            subType: 'PN_IN',
-            typeLabel: 'Nhập kho',
+            docType: doc.type,
+            subType: isOpening ? 'DK_OPEN' : 'PN_IN',
+            typeLabel: isOpening ? 'Số dư đầu kỳ' : 'Nhập kho',
+            isOpening: isOpening,
             docDate: doc.docDate,
             warehouseId: whId,
             productId: line.productId,
@@ -464,7 +467,7 @@
     }
 
     if (targetStatus === 'APPROVED') {
-      if (candidateDoc.type === 'PN') {
+      if (candidateDoc.type === 'DK' || candidateDoc.type === 'PN') {
         if (!candidateDoc.warehouseId) return { ok: false, error: 'Vui lòng chọn Kho nhập.' };
         for (let i = 0; i < lines.length; i++) {
           const ln = lines[i];
@@ -634,7 +637,7 @@
           diffValue: Math.round(diffQty * unitPrice),
         });
       });
-    } else if (clone.type === 'PN') {
+    } else if (clone.type === 'DK' || clone.type === 'PN') {
       clone.lines = (clone.lines || []).map(function (ln) {
         const qty = Number(ln.qty) || 0;
         const unitPrice = Number(ln.unitPrice) || 0;
@@ -776,7 +779,7 @@
       const row = map[ev.productId];
       if (!row) continue;
 
-      if (ev.docDate < fromDate) {
+      if (ev.isOpening || ev.docDate < fromDate) {
         row.openQty += ev.inQty - ev.outQty;
         row.openValue += ev.inAmount - ev.costAmount;
       } else if (ev.docDate <= toDate) {
@@ -893,7 +896,7 @@
 
     for (let i = 0; i < events.length; i++) {
       const ev = events[i];
-      if (ev.docDate < fromDate) {
+      if (ev.isOpening || ev.docDate < fromDate) {
         openQty += ev.inQty - ev.outQty;
         openValue += ev.inAmount - ev.costAmount;
         runningQty = openQty;

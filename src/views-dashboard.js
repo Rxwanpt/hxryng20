@@ -223,7 +223,7 @@
               </thead>
               <tbody>
                 ${recentDocs.map(function (d) {
-                  const typeMap = { PN: 'Phiếu Nhập', PX: 'Phiếu Xuất', CK: 'Chuyển Kho', KK: 'Kiểm Kê' };
+                  const typeMap = { DK: 'Số dư đầu kỳ', PN: 'Phiếu Nhập', PX: 'Phiếu Xuất', CK: 'Chuyển Kho', KK: 'Kiểm Kê' };
                   let whText = (warehousesById[d.warehouseId] || {}).name || '—';
                   if (d.type === 'CK') {
                     whText = `${(warehousesById[d.fromWarehouseId] || {}).name || '?'} → ${(warehousesById[d.toWarehouseId] || {}).name || '?'}`;

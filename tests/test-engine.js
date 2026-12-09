@@ -243,6 +243,49 @@ assertEq(matRes.lines[1].productId, emptyState.products[1].id, 'Linked productId
 assertEq(KhoEngine.evaluateAlertStatus(emptyState.products[0], 3, { defaultMinStock: 3 }).code, 'SAFE', 'Global minStock 3 SAFE');
 assertEq(KhoEngine.evaluateAlertStatus(emptyState.products[0], 3, { defaultMinStock: 5 }).code, 'WATCH', 'Global minStock 5 WATCH');
 
+// 12. Test Opening Balance table (DK) -> Ledger, NXT Tồn đầu, StockCard, and Negative Stock block
+const obState = KhoStorage.normalizeState({
+  settings: { defaultMinStock: 3, currentOperator: 'Thủ kho' },
+  warehouses: [{ id: 'wh_chinh', code: 'KHO-CHINH', name: 'Kho chính' }],
+  products: [
+    { id: 'p_a', sku: 'A-01', name: 'Hàng A', unit: 'Cái', defaultWarehouseId: 'wh_chinh', refImportPrice: 0 },
+    { id: 'p_b', sku: 'B-01', name: 'Hàng B', unit: 'Hộp', defaultWarehouseId: 'wh_chinh', refImportPrice: 50000 },
+  ],
+  partners: [],
+  documents: [],
+});
+const obApply1 = KhoViewMaster.applyOpeningBalances(obState, 'wh_chinh', '2026-12-01', {
+  p_a: { qty: 10, unitPrice: 20000, note: 'Đầu kỳ A' },
+  p_b: { qty: 0, unitPrice: 50000, note: '' },
+});
+assert(obApply1.ok, 'Apply opening balances ok');
+assertEq(obApply1.count, 1, 'Only qty > 0 saved into DK lines');
+assertEq(obApply1.totalValue, 200000, 'Opening balance total value');
+assertEq(obState.products[0].refImportPrice, 20000, 'Auto-fills refImportPrice when empty');
+
+obState.documents.push({
+  id: 'px_1', type: 'PX', docNo: 'PX-001', docDate: '2026-12-05', status: 'APPROVED',
+  warehouseId: 'wh_chinh', receiverId: '', note: '',
+  lines: [{ id: 'l1', productId: 'p_a', qty: 4, unitPrice: 20000, total: 80000 }],
+});
+const nxtOb = KhoEngine.computeNXTReport(obState, { fromDate: '2026-12-01', toDate: '2026-12-31', warehouseId: 'ALL' });
+const rowObA = nxtOb.rows.find(function (r) { return r.product.id === 'p_a'; });
+assertEq(rowObA.openQty, 10, 'DK on fromDate goes to NXT openQty');
+assertEq(rowObA.openValue, 200000, 'DK on fromDate goes to NXT openValue');
+assertEq(rowObA.inQty, 0, 'DK does NOT inflate NXT inQty');
+assertEq(rowObA.outQty, 4, 'PX in period counted in outQty');
+assertEq(rowObA.closeQty, 6, 'NXT closing qty = 10 - 4');
+
+const cardObA = KhoEngine.computeStockCard(obState, 'p_a', { fromDate: '2026-12-01', toDate: '2026-12-31', warehouseId: 'wh_chinh' });
+assertEq(cardObA.openingQty, 10, 'StockCard openingQty = 10');
+assertEq(cardObA.movements.length, 1, 'StockCard movements only shows PX, not DK');
+
+// Try reducing opening balance below exported qty (4) -> must block!
+const obFail = KhoViewMaster.applyOpeningBalances(obState, 'wh_chinh', '2026-12-01', {
+  p_a: { qty: 2, unitPrice: 20000, note: '' },
+});
+assert(!obFail.ok, 'Must block lowering opening balance below exported qty');
+
 if (typeof drainMicrotasks === 'function') drainMicrotasks();
 assert(asyncDone, 'XLSX async parse finished');
 print('ALL COMPREHENSIVE TESTS PASSED! (NXT closing value = ' + KhoUtils.formatMoney(nxtAll.totals.closeValue) + ' đ)');

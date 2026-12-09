@@ -97,6 +97,17 @@
         renderApp();
       },
       navigateAndOpenDoc: function (docType, docId) {
+        if (docType === 'DK') {
+          const dkDoc = (App.state.documents || []).find(function (d) { return d.id === docId; });
+          App.route = 'catalog';
+          App.viewState.master = Object.assign({}, App.viewState.master, {
+            tab: 'opening',
+            opening: dkDoc ? { warehouseId: dkDoc.warehouseId, initializedWh: '' } : undefined,
+          });
+          closeMobileSidebar();
+          renderApp();
+          return;
+        }
         if (docType === 'CK' || docType === 'KK') {
           App.route = 'ops';
           App.viewState.ops = Object.assign({}, App.viewState.ops, { tab: docType });
