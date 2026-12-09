@@ -510,6 +510,11 @@ html, body {
   cursor: not-allowed;
 }
 
+.input[readonly] {
+  background: #f8fafc;
+  color: var(--text-muted);
+}
+
 .input-sm, .select-sm {
   padding: 5px 8px;
   font-size: 12.5px;
@@ -756,7 +761,12 @@ html, body {
 }
 
 .modal-card.modal-lg { max-width: 960px; }
-.modal-card.modal-xl { max-width: 1180px; }
+.modal-card.modal-xl { max-width: 1320px; }
+
+.modal-card .erp-table th,
+.modal-card .erp-table td {
+  padding: 6px 7px;
+}
 
 .modal-header {
   padding: 13px 18px;
@@ -809,7 +819,11 @@ html, body {
   max-height: 260px;
   overflow-y: auto;
   z-index: 220;
-  min-width: 310px;
+  min-width: 300px;
+}
+
+.sku-dropdown.quick-dropdown {
+  min-width: 210px;
 }
 
 .sku-option {

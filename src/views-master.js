@@ -218,7 +218,7 @@
     const p = existing || {
       sku: '',
       name: '',
-      unit: 'Cái',
+      unit: '',
       customThreshold: false,
       minStock: globalDefs.minStock,
       warningStock: globalDefs.warningStock,
@@ -250,12 +250,7 @@
           </div>
           <div class="field">
             <label class="field-label">ĐVT *</label>
-            <input class="input" id="pf-unit" list="unit-suggestions" value="${e(p.unit)}" required />
-            <datalist id="unit-suggestions">
-              <option value="Cái"/><option value="Bộ"/><option value="Lít"/><option value="Can"/>
-              <option value="Hộp"/><option value="Thùng"/><option value="Sợi"/><option value="Vòng"/>
-              <option value="Đôi"/><option value="Kg"/><option value="Mét"/><option value="Cuộn"/>
-            </datalist>
+            <input class="input" id="pf-unit" value="${e(p.unit)}" placeholder="Chọn hoặc gõ ĐVT..." autocomplete="off" required />
           </div>
           <div class="field">
             <label class="field-label">Kho mặc định *</label>
@@ -271,7 +266,7 @@
           </div>
           <div class="field">
             <label class="field-label">Giá nhập tham khảo (đ)</label>
-            <input class="input num" type="number" min="0" step="1000" id="pf-price" value="${Number(p.refImportPrice) || 0}" />
+            <input class="input num" type="number" min="0" step="any" id="pf-price" value="${Number(p.refImportPrice) || 0}" />
           </div>
           <div class="field">
             <label class="field-label">Ghi chú</label>
@@ -313,6 +308,21 @@
           <button class="btn btn-primary" id="pf-save">${isEdit ? 'Lưu thay đổi' : 'Thêm mặt hàng'}</button>
         </div>`,
       onMount: function (body, footer) {
+        const unitInp = body.querySelector('#pf-unit');
+        if (unitInp) {
+          KhoUI.attachQuickCombobox(
+            unitInp,
+            function () {
+              return KhoUtils.getUnitSuggestions(state, [unitInp.value]).map(function (u) {
+                return { id: u, label: u, sub: '' };
+              });
+            },
+            function (chosen) {
+              unitInp.value = chosen.label;
+            },
+            { newHintPrefix: 'Dùng ĐVT mới', selectOnFocus: true, hideWhenEmpty: true, minWidth: 180 }
+          );
+        }
         const customCb = body.querySelector('#pf-custom-th');
         const minInp = body.querySelector('#pf-min');
         const warnInp = body.querySelector('#pf-warn');
@@ -795,6 +805,8 @@
 
     const supCount = state.partners.filter(function (p) { return p.type === 'SUPPLIER'; }).length;
     const recCount = state.partners.filter(function (p) { return p.type === 'RECEIVER'; }).length;
+    const ptPg = KhoUI.paginate(filtered, uiState.partnerPage, 30);
+    uiState.partnerPage = ptPg.page;
 
     container.innerHTML = `
       <div class="panel">
@@ -832,13 +844,13 @@
               <tbody>
                 ${filtered.length === 0 ? `
                   <tr><td colspan="8" class="tc muted" style="padding:24px">Không có đối tượng phù hợp.</td></tr>
-                ` : filtered.map(function (pt, idx) {
+                ` : ptPg.items.map(function (pt, idx) {
                   const badge = pt.type === 'SUPPLIER'
                     ? '<span class="badge badge-info">Nhà cung cấp</span>'
                     : '<span class="badge badge-success">Bộ phận / Người nhận</span>';
                   return `
                     <tr>
-                      <td class="tc muted">${idx + 1}</td>
+                      <td class="tc muted">${ptPg.startIdx + idx + 1}</td>
                       <td class="mono fw-700">${e(pt.code)}</td>
                       <td>${badge}</td>
                       <td>
@@ -859,12 +871,19 @@
               </tbody>
             </table>
           </div>
+          ${KhoUI.renderPagerHTML('pt-pager', ptPg)}
         </div>
       </div>`;
+
+    KhoUI.bindPager(container, 'pt-pager', function (p) {
+      uiState.partnerPage = p;
+      ctx.rerender();
+    });
 
     container.querySelectorAll('#pt-filter-pills [data-pt]').forEach(function (btn) {
       btn.onclick = function () {
         uiState.partnerType = btn.getAttribute('data-pt');
+        uiState.partnerPage = 1;
         ctx.rerender();
       };
     });
@@ -872,6 +891,7 @@
     if (searchInp) {
       searchInp.oninput = function () {
         uiState.search = searchInp.value;
+        uiState.partnerPage = 1;
         ctx.rerenderKeepFocus('pt-search', searchInp.selectionStart);
       };
     }
@@ -998,71 +1018,135 @@
     });
   }
 
+  const OB_TEMP_DRAFT_KEY = 'kho_erp_opening_draft_v1';
+
+  function readOpeningTempDraft() {
+    try {
+      if (typeof localStorage === 'undefined') return {};
+      const raw = localStorage.getItem(OB_TEMP_DRAFT_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeOpeningTempDraft(draftByWh) {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const toSave = {};
+      Object.keys(draftByWh || {}).forEach(function (whId) {
+        const entry = draftByWh[whId];
+        if (entry && entry.dirty) {
+          toSave[whId] = { docDate: entry.docDate, lines: entry.lines || {} };
+        }
+      });
+      if (Object.keys(toSave).length === 0) {
+        localStorage.removeItem(OB_TEMP_DRAFT_KEY);
+      } else {
+        localStorage.setItem(OB_TEMP_DRAFT_KEY, JSON.stringify(toSave));
+      }
+    } catch (e) {}
+  }
+
+  ViewsMaster.clearOpeningTempDraft = function () {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(OB_TEMP_DRAFT_KEY);
+    } catch (e) {}
+  };
+
   /**
-   * Áp dụng bảng Số dư đầu kỳ cho 1 kho vào draft state (kiểm tra không âm tồn kho).
-   * Trả về { ok: true, count, totalQty, totalValue } hoặc { ok: false, error }.
+   * Áp dụng bảng Số dư đầu kỳ cho nhiều kho cùng lúc (1 lần bấm Lưu).
+   * batchByWh: { [warehouseId]: { docDate, lines: { [productId]: { qty, unitPrice, note } } } }
    */
-  ViewsMaster.applyOpeningBalances = function (draft, warehouseId, docDate, entriesByProduct) {
-    if (!warehouseId) return { ok: false, error: 'Vui lòng chọn Kho.' };
-    if (!docDate) return { ok: false, error: 'Vui lòng chọn Ngày chốt đầu kỳ.' };
+  ViewsMaster.applyOpeningBalancesBatch = function (draft, batchByWh) {
+    const whIds = Object.keys(batchByWh || {});
+    if (whIds.length === 0) return { ok: false, error: 'Chưa có dữ liệu kho cần lưu.' };
 
-    const wh = (draft.warehouses || []).find(function (w) { return w.id === warehouseId; });
-    const productsById = {};
-    (draft.products || []).forEach(function (p) { productsById[p.id] = p; });
+    const whById = {};
+    (draft.warehouses || []).forEach(function (w) { whById[w.id] = w; });
 
-    const existingIdx = (draft.documents || []).findIndex(function (d) {
-      return d.type === 'DK' && d.status === 'APPROVED' && d.warehouseId === warehouseId;
-    });
-    const existingDoc = existingIdx >= 0 ? draft.documents[existingIdx] : null;
+    const validWhIds = whIds.filter(function (id) { return !!whById[id]; });
+    if (validWhIds.length === 0) return { ok: false, error: 'Kho đã chọn không tồn tại.' };
 
-    const lines = [];
+    let nextDocs = (draft.documents || []).slice();
+    let totalCount = 0;
     let totalQty = 0;
     let totalValue = 0;
+    const details = [];
+    const priceHints = {};
 
-    (draft.products || []).forEach(function (p) {
-      const entry = entriesByProduct[p.id];
-      if (!entry) return;
-      const qty = Number(entry.qty) || 0;
-      const unitPrice = Number(entry.unitPrice) || 0;
-      if (qty < 0 || unitPrice < 0) return;
-      if (qty === 0) return;
+    for (let wi = 0; wi < validWhIds.length; wi++) {
+      const warehouseId = validWhIds[wi];
+      const whDraft = batchByWh[warehouseId] || {};
+      const docDate = whDraft.docDate;
+      if (!docDate) return { ok: false, error: `Vui lòng chọn Ngày chốt đầu kỳ cho ${(whById[warehouseId] || {}).name || warehouseId}.` };
 
-      const total = Math.round(qty * unitPrice);
-      totalQty = Math.round((totalQty + qty) * 1000) / 1000;
-      totalValue += total;
-      lines.push({
-        id: KhoUtils.uid('ln'),
-        productId: p.id,
-        qty: qty,
-        unitPrice: unitPrice,
-        total: total,
-        warehouseId: warehouseId,
-        locationText: KhoUtils.formatLocation(p),
-        note: String(entry.note || '').trim(),
+      const entriesByProduct = whDraft.lines || {};
+      const existingDoc = nextDocs.find(function (d) {
+        return d.type === 'DK' && d.status === 'APPROVED' && d.warehouseId === warehouseId;
       });
-    });
 
-    const nextDocs = (draft.documents || []).filter(function (d) {
-      return !(d.type === 'DK' && d.status === 'APPROVED' && d.warehouseId === warehouseId);
-    });
+      const lines = [];
+      let whQty = 0;
+      let whVal = 0;
 
-    if (lines.length > 0) {
-      const whCode = wh && wh.code ? wh.code : 'KHO';
-      const newDoc = {
-        id: existingDoc ? existingDoc.id : KhoUtils.uid('doc'),
-        type: 'DK',
-        docNo: existingDoc ? existingDoc.docNo : `DK-${whCode}`,
-        docDate: docDate,
-        supplierId: '',
+      (draft.products || []).forEach(function (p) {
+        const entry = entriesByProduct[p.id];
+        if (!entry) return;
+        const qty = Number(entry.qty) || 0;
+        const unitPrice = Number(entry.unitPrice) || 0;
+        if (qty <= 0 || unitPrice < 0) return;
+
+        const total = Math.round(qty * unitPrice);
+        whQty = Math.round((whQty + qty) * 1000) / 1000;
+        whVal += total;
+        if (unitPrice > 0 && !priceHints[p.id]) priceHints[p.id] = unitPrice;
+        lines.push({
+          id: KhoUtils.uid('ln'),
+          productId: p.id,
+          qty: qty,
+          unitPrice: unitPrice,
+          total: total,
+          warehouseId: warehouseId,
+          locationText: KhoUtils.formatLocation(p),
+          note: String(entry.note || '').trim(),
+        });
+      });
+
+      nextDocs = nextDocs.filter(function (d) {
+        return !(d.type === 'DK' && d.status === 'APPROVED' && d.warehouseId === warehouseId);
+      });
+
+      const wh = whById[warehouseId];
+      if (lines.length > 0) {
+        const whCode = wh && wh.code ? wh.code : 'KHO';
+        nextDocs.push({
+          id: existingDoc ? existingDoc.id : KhoUtils.uid('doc'),
+          type: 'DK',
+          docNo: existingDoc ? existingDoc.docNo : `DK-${whCode}`,
+          docDate: docDate,
+          supplierId: '',
+          warehouseId: warehouseId,
+          status: 'APPROVED',
+          note: 'Bảng số dư đầu kỳ',
+          createdBy: (draft.settings && draft.settings.currentOperator) || 'Thủ kho',
+          createdAt: existingDoc ? existingDoc.createdAt : new Date().toISOString(),
+          approvedAt: new Date().toISOString(),
+          lines: lines,
+        });
+      }
+
+      totalCount += lines.length;
+      totalQty = Math.round((totalQty + whQty) * 1000) / 1000;
+      totalValue += whVal;
+      details.push({
         warehouseId: warehouseId,
-        status: 'APPROVED',
-        note: 'Bảng số dư đầu kỳ',
-        createdBy: (draft.settings && draft.settings.currentOperator) || 'Thủ kho',
-        createdAt: existingDoc ? existingDoc.createdAt : new Date().toISOString(),
-        approvedAt: new Date().toISOString(),
-        lines: lines,
-      };
-      nextDocs.push(newDoc);
+        whName: wh ? wh.name : warehouseId,
+        count: lines.length,
+        totalQty: whQty,
+        totalValue: whVal,
+      });
     }
 
     const simulated = KhoEngine.replayLedger(Object.assign({}, draft, { documents: nextDocs }));
@@ -1075,23 +1159,30 @@
     }
 
     draft.documents = nextDocs;
-
-    // Gợi ý cập nhật giá nhập tham khảo cho các mặt hàng chưa có giá nếu user vừa nhập đơn giá đầu kỳ
     draft.products = (draft.products || []).map(function (p) {
-      const entry = entriesByProduct[p.id];
-      if (entry && Number(entry.qty) > 0 && Number(entry.unitPrice) > 0 && !(Number(p.refImportPrice) > 0)) {
-        return Object.assign({}, p, { refImportPrice: Number(entry.unitPrice) });
+      if (priceHints[p.id] && !(Number(p.refImportPrice) > 0)) {
+        return Object.assign({}, p, { refImportPrice: priceHints[p.id] });
       }
       return p;
     });
 
     return {
       ok: true,
-      count: lines.length,
+      whCount: details.length,
+      count: totalCount,
       totalQty: totalQty,
       totalValue: totalValue,
-      whName: wh ? wh.name : warehouseId,
+      whName: details.map(function (d) { return d.whName; }).join(', '),
+      details: details,
     };
+  };
+
+  ViewsMaster.applyOpeningBalances = function (draft, warehouseId, docDate, entriesByProduct) {
+    if (!warehouseId) return { ok: false, error: 'Vui lòng chọn Kho.' };
+    if (!docDate) return { ok: false, error: 'Vui lòng chọn Ngày chốt đầu kỳ.' };
+    const batch = {};
+    batch[warehouseId] = { docDate: docDate, lines: entriesByProduct || {} };
+    return ViewsMaster.applyOpeningBalancesBatch(draft, batch);
   };
 
   function renderOpeningBalances(container, ctx, state, uiState, e) {
@@ -1103,21 +1194,34 @@
 
     const obState = uiState.opening || (uiState.opening = {
       warehouseId: warehouses[0].id,
-      initializedWh: '',
-      docDate: KhoUtils.firstDayOfMonthISO(),
       search: '',
       onlyNonZero: false,
       page: 1,
-      dirty: false,
-      draftMap: {},
+      draftByWh: {},
+      hydratedTemp: false,
     });
+    if (!obState.draftByWh) obState.draftByWh = {};
+
+    if (!obState.hydratedTemp) {
+      const savedTemp = readOpeningTempDraft();
+      Object.keys(savedTemp).forEach(function (whId) {
+        if (!obState.draftByWh[whId] && warehouses.some(function (w) { return w.id === whId; })) {
+          obState.draftByWh[whId] = {
+            docDate: savedTemp[whId].docDate || KhoUtils.firstDayOfMonthISO(),
+            lines: savedTemp[whId].lines || {},
+            dirty: true,
+          };
+        }
+      });
+      obState.hydratedTemp = true;
+    }
 
     if (!warehouses.some(function (w) { return w.id === obState.warehouseId; })) {
       obState.warehouseId = warehouses[0].id;
-      obState.initializedWh = '';
     }
 
-    function loadWarehouseDraft(whId) {
+    function ensureWhDraft(whId) {
+      if (obState.draftByWh[whId]) return obState.draftByWh[whId];
       const dkDoc = (state.documents || []).find(function (d) {
         return d.type === 'DK' && d.status === 'APPROVED' && d.warehouseId === whId;
       });
@@ -1131,18 +1235,25 @@
           };
         });
       }
-      obState.initializedWh = whId;
-      obState.docDate = dkDoc && dkDoc.docDate ? dkDoc.docDate : KhoUtils.firstDayOfMonthISO();
-      obState.draftMap = map;
-      obState.dirty = false;
+      obState.draftByWh[whId] = {
+        docDate: dkDoc && dkDoc.docDate ? dkDoc.docDate : KhoUtils.firstDayOfMonthISO(),
+        lines: map,
+        dirty: false,
+      };
+      return obState.draftByWh[whId];
     }
 
-    if (obState.initializedWh !== obState.warehouseId) {
-      loadWarehouseDraft(obState.warehouseId);
+    const curDraft = ensureWhDraft(obState.warehouseId);
+
+    function getDirtyWarehouseIds() {
+      return Object.keys(obState.draftByWh).filter(function (whId) {
+        return obState.draftByWh[whId] && obState.draftByWh[whId].dirty && warehouses.some(function (w) { return w.id === whId; });
+      });
     }
 
     const whOptions = warehouses.map(function (w) {
-      return `<option value="${e(w.id)}" ${obState.warehouseId === w.id ? 'selected' : ''}>${e(w.name)}</option>`;
+      const isDirtyWh = obState.draftByWh[w.id] && obState.draftByWh[w.id].dirty;
+      return `<option value="${e(w.id)}" ${obState.warehouseId === w.id ? 'selected' : ''}>${e(w.name)}${isDirtyWh ? ' • (chưa lưu)' : ''}</option>`;
     }).join('');
 
     const searchNorm = KhoUtils.normalizeText(obState.search || '');
@@ -1153,7 +1264,7 @@
       let totalQty = 0;
       let totalVal = 0;
       products.forEach(function (p) {
-        const d = obState.draftMap[p.id];
+        const d = curDraft.lines[p.id];
         if (!d) return;
         const q = Number(d.qty) || 0;
         const pr = Number(d.unitPrice) || 0;
@@ -1167,7 +1278,7 @@
     }
 
     const filtered = products.filter(function (p) {
-      const entry = obState.draftMap[p.id];
+      const entry = curDraft.lines[p.id];
       const q = entry ? (Number(entry.qty) || 0) : 0;
       if (obState.onlyNonZero && q <= 0) return false;
       if (searchNorm) {
@@ -1180,26 +1291,31 @@
     const pg = KhoUI.paginate(filtered, obState.page, 30);
     obState.page = pg.page;
     const summary = calcSummary();
+    const dirtyWhIds = getDirtyWarehouseIds();
+    const saveBtnLabel = dirtyWhIds.length > 1
+      ? `Lưu số dư đầu kỳ (${dirtyWhIds.length} kho)`
+      : 'Lưu số dư đầu kỳ';
 
     container.innerHTML = `
       <div class="panel">
         <div class="panel-header">
           <h2 class="panel-title">${KhoIcons.svg('clipboardCheck', 17)}<span>Bảng nhập Số dư đầu kỳ</span></h2>
           <div class="toolbar-group">
+            <button class="btn btn-sm" id="ob-add-wh">${KhoIcons.svg('warehouse', 14)} Thêm kho mới</button>
             <button class="btn btn-sm" id="ob-add-product">${KhoIcons.svg('plus', 14)} Thêm mặt hàng</button>
-            <button class="btn btn-primary btn-sm" id="ob-save-btn">${KhoIcons.svg('check', 14)} Lưu số dư đầu kỳ</button>
+            <button class="btn btn-primary btn-sm" id="ob-save-btn">${KhoIcons.svg('check', 14)} <span id="ob-save-label">${saveBtnLabel}</span></button>
           </div>
         </div>
         <div class="panel-body">
           <div class="toolbar" style="background:#f8fafc;padding:10px 12px;border-radius:8px;border:1px solid var(--border)">
             <div class="toolbar-group">
-              <div class="field" style="width:190px">
+              <div class="field" style="width:205px">
                 <label class="field-label">Kho hàng</label>
                 <select class="select select-sm" id="ob-wh">${whOptions}</select>
               </div>
               <div class="field" style="width:150px">
                 <label class="field-label">Ngày chốt đầu kỳ</label>
-                <input class="input input-sm" type="date" id="ob-date" value="${e(obState.docDate)}" />
+                <input class="input input-sm" type="date" id="ob-date" value="${e(curDraft.docDate)}" />
               </div>
               <div class="field" style="width:230px">
                 <label class="field-label">Tìm mã / tên hàng</label>
@@ -1226,7 +1342,9 @@
               <span>Tổng giá trị: <strong style="color:#1e3a5f">${KhoUtils.formatMoney(summary.totalVal)} đ</strong></span>
             </div>
             <div id="ob-dirty-badge">
-              ${obState.dirty ? '<span class="badge badge-warning">Có thay đổi chưa lưu</span>' : '<span class="badge badge-success">Đã đồng bộ sổ kho</span>'}
+              ${dirtyWhIds.length > 0
+                ? `<span class="badge badge-warning">Chưa lưu (${dirtyWhIds.length} kho — bấm Lưu 1 lần để lưu hết)</span>`
+                : '<span class="badge badge-success">Đã đồng bộ sổ kho</span>'}
             </div>
           </div>
 
@@ -1250,7 +1368,7 @@
                 ` : filtered.length === 0 ? `
                   <tr><td colspan="8" class="tc muted" style="padding:22px">Không có mặt hàng nào khớp bộ lọc.</td></tr>
                 ` : pg.items.map(function (p, idx) {
-                  const d = obState.draftMap[p.id];
+                  const d = curDraft.lines[p.id];
                   const qtyVal = d && d.qty > 0 ? d.qty : '';
                   const priceVal = d ? d.unitPrice : (p.refImportPrice || 0);
                   const lineTotal = d && d.qty > 0 ? Math.round((Number(d.qty) || 0) * (Number(d.unitPrice) || 0)) : 0;
@@ -1285,6 +1403,7 @@
 
     function refreshLiveSummary() {
       const s = calcSummary();
+      const dIds = getDirtyWarehouseIds();
       const sumEl = container.querySelector('#ob-summary');
       if (sumEl) {
         sumEl.innerHTML = `
@@ -1296,25 +1415,33 @@
       }
       const badgeEl = container.querySelector('#ob-dirty-badge');
       if (badgeEl) {
-        badgeEl.innerHTML = obState.dirty
-          ? '<span class="badge badge-warning">Có thay đổi chưa lưu</span>'
+        badgeEl.innerHTML = dIds.length > 0
+          ? `<span class="badge badge-warning">Chưa lưu (${dIds.length} kho — bấm Lưu 1 lần để lưu hết)</span>`
           : '<span class="badge badge-success">Đã đồng bộ sổ kho</span>';
       }
+      const lblEl = container.querySelector('#ob-save-label');
+      if (lblEl) {
+        lblEl.textContent = dIds.length > 1
+          ? `Lưu số dư đầu kỳ (${dIds.length} kho)`
+          : 'Lưu số dư đầu kỳ';
+      }
+      writeOpeningTempDraft(obState.draftByWh);
     }
 
     function ensureDraftEntry(pid) {
-      if (!obState.draftMap[pid]) {
+      if (!curDraft.lines[pid]) {
         const prod = products.find(function (x) { return x.id === pid; });
-        obState.draftMap[pid] = {
+        curDraft.lines[pid] = {
           qty: 0,
           unitPrice: prod ? (Number(prod.refImportPrice) || 0) : 0,
           note: '',
         };
       }
-      return obState.draftMap[pid];
+      return curDraft.lines[pid];
     }
 
     container.querySelectorAll('.ob-qty').forEach(function (inp) {
+      inp.onfocus = function () { if (typeof inp.select === 'function') inp.select(); };
       inp.oninput = function () {
         const pid = inp.getAttribute('data-pid');
         const entry = ensureDraftEntry(pid);
@@ -1329,7 +1456,7 @@
             priceInp.value = String(suggested);
           }
         }
-        obState.dirty = true;
+        curDraft.dirty = true;
         const totalEl = container.querySelector(`[data-ob-total="${pid}"]`);
         if (totalEl) totalEl.textContent = KhoUtils.formatMoney(Math.round(qty * (Number(entry.unitPrice) || 0)));
         refreshLiveSummary();
@@ -1337,11 +1464,12 @@
     });
 
     container.querySelectorAll('.ob-price').forEach(function (inp) {
+      inp.onfocus = function () { if (typeof inp.select === 'function') inp.select(); };
       inp.oninput = function () {
         const pid = inp.getAttribute('data-pid');
         const entry = ensureDraftEntry(pid);
         entry.unitPrice = Math.max(0, Number(inp.value) || 0);
-        obState.dirty = true;
+        curDraft.dirty = true;
         const totalEl = container.querySelector(`[data-ob-total="${pid}"]`);
         if (totalEl) totalEl.textContent = KhoUtils.formatMoney(Math.round((Number(entry.qty) || 0) * entry.unitPrice));
         refreshLiveSummary();
@@ -1353,7 +1481,7 @@
         const pid = inp.getAttribute('data-pid');
         const entry = ensureDraftEntry(pid);
         entry.note = inp.value;
-        obState.dirty = true;
+        curDraft.dirty = true;
         refreshLiveSummary();
       };
     });
@@ -1365,23 +1493,9 @@
 
     const whSel = container.querySelector('#ob-wh');
     if (whSel) {
-      whSel.onchange = async function () {
-        const nextWh = whSel.value;
-        if (obState.dirty) {
-          const ok = await KhoUI.confirmDialog({
-            title: 'Chưa lưu số dư đầu kỳ',
-            message: 'Bạn có thay đổi chưa lưu ở kho hiện tại. Chuyển kho sẽ bỏ các thay đổi này, tiếp tục?',
-            danger: true,
-            confirmText: 'Chuyển kho',
-          });
-          if (!ok) {
-            whSel.value = obState.warehouseId;
-            return;
-          }
-        }
-        obState.warehouseId = nextWh;
+      whSel.onchange = function () {
+        obState.warehouseId = whSel.value;
         obState.page = 1;
-        loadWarehouseDraft(nextWh);
         ctx.rerender();
       };
     }
@@ -1389,8 +1503,8 @@
     const dateInp = container.querySelector('#ob-date');
     if (dateInp) {
       dateInp.onchange = function () {
-        obState.docDate = dateInp.value;
-        obState.dirty = true;
+        curDraft.docDate = dateInp.value;
+        curDraft.dirty = true;
         refreshLiveSummary();
       };
     }
@@ -1413,6 +1527,10 @@
       };
     }
 
+    container.querySelector('#ob-add-wh').onclick = function () {
+      openWarehouseModal(ctx, null);
+    };
+
     container.querySelector('#ob-add-product').onclick = function () {
       openProductModal(ctx, null);
     };
@@ -1424,30 +1542,37 @@
     });
 
     container.querySelector('#ob-save-btn').onclick = function () {
-      if (!obState.docDate) {
-        KhoUI.toast('Vui lòng chọn Ngày chốt đầu kỳ.', 'warning');
-        return;
-      }
+      const targets = getDirtyWarehouseIds();
+      const saveIds = targets.length > 0 ? targets : [obState.warehouseId];
+      const batch = {};
+      saveIds.forEach(function (whId) {
+        const d = ensureWhDraft(whId);
+        batch[whId] = { docDate: d.docDate, lines: d.lines };
+      });
+
       const probe = JSON.parse(JSON.stringify(ctx.state));
-      const checkRes = ViewsMaster.applyOpeningBalances(probe, obState.warehouseId, obState.docDate, obState.draftMap);
+      const checkRes = ViewsMaster.applyOpeningBalancesBatch(probe, batch);
       if (!checkRes.ok) {
         KhoUI.toast(checkRes.error, 'error', 5200);
         return;
       }
-      obState.dirty = false;
-      obState.initializedWh = '';
+
+      obState.draftByWh = {};
+      ViewsMaster.clearOpeningTempDraft();
       ctx.mutateState(function (draft) {
-        const res = ViewsMaster.applyOpeningBalances(draft, obState.warehouseId, obState.docDate, obState.draftMap);
+        const res = ViewsMaster.applyOpeningBalancesBatch(draft, batch);
         if (res.ok) {
           ctx.pushAudit(
             draft,
             'SỐ DƯ ĐẦU KỲ',
             'DK',
-            obState.warehouseId,
-            `Cập nhật số dư đầu kỳ (${res.whName}): ${res.count} mã, giá trị ${KhoUtils.formatMoney(res.totalValue)} đ`
+            saveIds.length > 1 ? `${saveIds.length} KHO` : saveIds[0],
+            `Lưu số dư đầu kỳ (${res.whName}): ${res.count} mã, giá trị ${KhoUtils.formatMoney(res.totalValue)} đ`
           );
         }
-      }, `Đã lưu số dư đầu kỳ (${checkRes.count} mã hàng).`);
+      }, checkRes.whCount > 1
+        ? `Đã lưu số dư đầu kỳ cho ${checkRes.whCount} kho (${checkRes.count} mã hàng) trong 1 lần!`
+        : `Đã lưu số dư đầu kỳ (${checkRes.count} mã hàng).`);
     };
   }
 

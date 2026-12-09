@@ -258,6 +258,24 @@
     return rows;
   };
 
+  Utils.DEFAULT_UNITS = [];
+
+  Utils.getUnitSuggestions = function (state, extraUnits) {
+    const seen = {};
+    const out = [];
+    function add(u) {
+      const clean = String(u || '').trim();
+      if (!clean) return;
+      const key = Utils.normalizeText(clean);
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push(clean);
+    }
+    ((state && state.products) || []).forEach(function (p) { add(p && p.unit); });
+    (extraUnits || []).forEach(add);
+    return out;
+  };
+
   Utils.downloadBlob = function (blob, filename) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

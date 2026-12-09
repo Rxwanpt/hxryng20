@@ -42,8 +42,8 @@
       const wh = warehousesById[doc.warehouseId] || {};
       subMetaHTML = `
         <div class="print-meta-grid">
-          <div><strong>Nhà cung cấp:</strong> ${e(sup.name || '—')}</div>
-          <div><strong>Kho nhập:</strong> ${e(wh.name || '—')}</div>
+          <div><strong>Nhà cung cấp:</strong> ${e(sup.name || doc.supplierName || '—')}</div>
+          <div><strong>Kho nhập:</strong> ${e(wh.name || doc.warehouseName || '—')}</div>
           <div><strong>Địa chỉ / Liên hệ:</strong> ${e(sup.departmentOrAddress || '—')} ${sup.phone ? '(' + e(sup.phone) + ')' : ''}</div>
           <div><strong>Trạng thái:</strong> ${e(statusLabelVN(doc.status))}</div>
           <div style="grid-column: 1 / -1"><strong>Diễn giải / Ghi chú:</strong> ${e(doc.note || '—')}</div>
@@ -58,14 +58,14 @@
         return `
           <tr>
             <td class="tc">${idx + 1}</td>
-            <td><strong>${e(p.sku || '')}</strong></td>
-            <td>${e(p.name || '')}</td>
-            <td class="tc">${e(p.unit || '')}</td>
+            <td><strong>${e(p.sku || ln.sku || '')}</strong></td>
+            <td>${e(p.name || ln.name || '')}</td>
+            <td class="tc">${e(p.unit || ln.unit || '')}</td>
             <td class="tr">${KhoUtils.formatQty(ln.qty)}</td>
             <td class="tr">${KhoUtils.formatMoney(ln.unitPrice)}</td>
             <td class="tr"><strong>${KhoUtils.formatMoney(tt)}</strong></td>
             <td>${e(ln.note || '')}</td>
-            <td>${e(lWh.name || '')}</td>
+            <td>${e(lWh.name || ln.warehouseName || doc.warehouseName || '')}</td>
             <td>${e(loc)}</td>
           </tr>`;
       }).join('');
@@ -102,7 +102,7 @@
       const wh = warehousesById[doc.warehouseId] || {};
       subMetaHTML = `
         <div class="print-meta-grid">
-          <div><strong>Bộ phận / Người nhận:</strong> ${e(rec.name || '—')}</div>
+          <div><strong>Bộ phận / Người nhận:</strong> ${e(rec.name || doc.receiverName || '—')}</div>
           <div><strong>Kho xuất:</strong> ${e(wh.name || '—')}</div>
           <div><strong>Lý do xuất:</strong> ${e(doc.reason || '—')}</div>
           <div><strong>Trạng thái:</strong> ${e(statusLabelVN(doc.status))}</div>

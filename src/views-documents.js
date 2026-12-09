@@ -25,9 +25,13 @@
   function saveTempDraft(docType, doc) {
     try {
       if (typeof localStorage === 'undefined') return;
-      const hasData = !!(doc.note && doc.note.trim()) || (doc.lines || []).some(function (l) {
-        return l.productId || (l.sku && l.sku.trim()) || (l.name && l.name.trim()) || Number(l.unitPrice) > 0;
-      });
+      const hasData = !!(doc.note && doc.note.trim()) ||
+        !!(doc.warehouseName && doc.warehouseName.trim() && !doc.warehouseId) ||
+        !!(doc.supplierName && doc.supplierName.trim() && !doc.supplierId) ||
+        !!(doc.receiverName && doc.receiverName.trim() && !doc.receiverId) ||
+        (doc.lines || []).some(function (l) {
+          return l.productId || (l.sku && l.sku.trim()) || (l.name && l.name.trim()) || Number(l.unitPrice) > 0;
+        });
       if (!hasData) {
         localStorage.removeItem(TEMP_DRAFT_PREFIX + docType);
         return;
@@ -131,6 +135,171 @@
   }
 
   ViewsDocs.materializePNProducts = materializePNProducts;
+
+  function generateNextWarehouseCode(warehouses) {
+    let maxN = 0;
+    (warehouses || []).forEach(function (w) {
+      const m = /^KHO-(\d+)$/i.exec(String(w.code || '').trim());
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxN) maxN = n;
+      }
+    });
+    return 'KHO-' + String(Math.max(maxN + 1, (warehouses || []).length + 1)).padStart(2, '0');
+  }
+
+  function generateNextSupplierCode(partners) {
+    let maxN = 0;
+    (partners || []).forEach(function (p) {
+      const m = /^NCC-(\d+)$/i.exec(String(p.code || '').trim());
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxN) maxN = n;
+      }
+    });
+    return 'NCC-' + String(maxN + 1).padStart(3, '0');
+  }
+
+  /**
+   * Tự động nhận diện hoặc tạo mới Kho hàng, Nhà cung cấp và Mặt hàng khi lưu/duyệt Phiếu Nhập.
+   */
+  function materializePNEntities(draftState, docObj, cleanLines) {
+    const createdWarehouses = [];
+    const createdSuppliers = [];
+
+    function findOrCreateWarehouse(whId, typedName) {
+      const cleanName = String(typedName || '').trim();
+      if (whId && !cleanName) {
+        const byId = (draftState.warehouses || []).find(function (w) { return w.id === whId; });
+        if (byId) return byId.id;
+      }
+      if (cleanName) {
+        const norm = KhoUtils.normalizeText(cleanName);
+        const existing = (draftState.warehouses || []).find(function (w) {
+          return KhoUtils.normalizeText(w.name) === norm ||
+            KhoUtils.normalizeText(w.code) === norm;
+        });
+        if (existing) return existing.id;
+
+        const newWh = {
+          id: KhoUtils.uid('wh'),
+          code: generateNextWarehouseCode(draftState.warehouses),
+          name: cleanName,
+          address: '',
+          manager: '',
+          note: '',
+          active: true,
+        };
+        draftState.warehouses.push(newWh);
+        createdWarehouses.push(newWh.name);
+        return newWh.id;
+      }
+      return whId || '';
+    }
+
+    function findOrCreateSupplier(supId, typedName) {
+      const cleanName = String(typedName || '').trim();
+      if (!cleanName) return supId || '';
+      const norm = KhoUtils.normalizeText(cleanName);
+      const existing = (draftState.partners || []).find(function (pt) {
+        return pt.type === 'SUPPLIER' &&
+          (KhoUtils.normalizeText(pt.name) === norm || KhoUtils.normalizeText(pt.code) === norm);
+      });
+      if (existing) return existing.id;
+
+      const newSup = {
+        id: KhoUtils.uid('pt'),
+        type: 'SUPPLIER',
+        code: generateNextSupplierCode(draftState.partners),
+        name: cleanName,
+        phone: '',
+        departmentOrAddress: '',
+        contactPerson: '',
+        note: '',
+      };
+      draftState.partners.push(newSup);
+      createdSuppliers.push(newSup.name);
+      return newSup.id;
+    }
+
+    const resolvedDocWhId = findOrCreateWarehouse(docObj.warehouseId, docObj.warehouseName);
+    const resolvedSupId = findOrCreateSupplier(docObj.supplierId, docObj.supplierName);
+
+    const linesWithWh = cleanLines.map(function (ln) {
+      const lineWhId = findOrCreateWarehouse(ln.warehouseId, ln.warehouseName) || resolvedDocWhId;
+      const cleaned = Object.assign({}, ln, { warehouseId: lineWhId });
+      delete cleaned.warehouseName;
+      return cleaned;
+    });
+
+    const prodMat = materializePNProducts(draftState, linesWithWh, resolvedDocWhId);
+    const resolvedDoc = Object.assign({}, docObj, {
+      warehouseId: resolvedDocWhId,
+      supplierId: resolvedSupId,
+      lines: prodMat.lines,
+    });
+    delete resolvedDoc.warehouseName;
+    delete resolvedDoc.supplierName;
+
+    return {
+      doc: resolvedDoc,
+      lines: prodMat.lines,
+      createdNames: prodMat.createdNames,
+      createdWarehouses: createdWarehouses,
+      createdSuppliers: createdSuppliers,
+    };
+  }
+
+  ViewsDocs.materializePNEntities = materializePNEntities;
+
+  function generateNextReceiverCode(partners) {
+    let maxN = 0;
+    (partners || []).forEach(function (p) {
+      const m = /^BP-(\d+)$/i.exec(String(p.code || '').trim());
+      if (m) {
+        const n = parseInt(m[1], 10);
+        if (n > maxN) maxN = n;
+      }
+    });
+    return 'BP-' + String(maxN + 1).padStart(3, '0');
+  }
+
+  function materializePXEntities(draftState, docObj) {
+    const createdReceivers = [];
+    const cleanName = String(docObj.receiverName || '').trim();
+    let resolvedRecId = docObj.receiverId || '';
+
+    if (cleanName) {
+      const norm = KhoUtils.normalizeText(cleanName);
+      const existing = (draftState.partners || []).find(function (pt) {
+        return pt.type === 'RECEIVER' &&
+          (KhoUtils.normalizeText(pt.name) === norm || KhoUtils.normalizeText(pt.code) === norm);
+      });
+      if (existing) {
+        resolvedRecId = existing.id;
+      } else {
+        const newRec = {
+          id: KhoUtils.uid('pt'),
+          type: 'RECEIVER',
+          code: generateNextReceiverCode(draftState.partners),
+          name: cleanName,
+          phone: '',
+          departmentOrAddress: '',
+          contactPerson: '',
+          note: '',
+        };
+        draftState.partners.push(newRec);
+        createdReceivers.push(newRec.name);
+        resolvedRecId = newRec.id;
+      }
+    }
+
+    const resolvedDoc = Object.assign({}, docObj, { receiverId: resolvedRecId });
+    delete resolvedDoc.receiverName;
+    return { doc: resolvedDoc, createdReceivers: createdReceivers };
+  }
+
+  ViewsDocs.materializePXEntities = materializePXEntities;
 
   const DOC_META = {
     PN: { title: 'Quản lý Phiếu Nhập (PN)', singular: 'Phiếu Nhập', prefix: 'PN', icon: 'arrowDownLeft' },
@@ -277,7 +446,7 @@
               </thead>
               <tbody>
                 ${filtered.length === 0 ? `
-                  <tr><td colspan="10" class="tc muted" style="padding:26px">Chưa có chứng từ nào khớp điều kiện.</td></tr>
+                  <tr><td colspan="${mode === 'CK' ? 8 : mode === 'PN' ? 9 : 10}" class="tc muted" style="padding:26px">Chưa có chứng từ nào khớp điều kiện.</td></tr>
                 ` : docPg.items.map(function (d) {
                   const total = calcDocTotal(d);
                   let midCols = '';
@@ -463,6 +632,20 @@
       const tempDraft = (!presetLines || presetLines.length === 0) ? readTempDraft(docType) : null;
       if (tempDraft && Array.isArray(tempDraft.lines)) {
         doc = tempDraft;
+        // Làm sạch các ID đã bị xóa (khi user vừa xóa dữ liệu / xóa kho / xóa hàng)
+        const hasWh = function (wid) { return warehouses.some(function (w) { return w.id === wid; }); };
+        if (doc.warehouseId && !hasWh(doc.warehouseId)) doc.warehouseId = defaultWhId;
+        if (!doc.warehouseId && !doc.warehouseName) doc.warehouseId = defaultWhId;
+        if (doc.fromWarehouseId && !hasWh(doc.fromWarehouseId)) doc.fromWarehouseId = defaultWhId;
+        if (doc.toWarehouseId && !hasWh(doc.toWarehouseId)) doc.toWarehouseId = secondWhId;
+        if (doc.supplierId && !suppliers.some(function (s) { return s.id === doc.supplierId; })) doc.supplierId = '';
+        if (doc.receiverId && !receivers.some(function (r) { return r.id === doc.receiverId; })) doc.receiverId = '';
+        doc.lines = doc.lines.map(function (ln) {
+          const copy = Object.assign({}, ln);
+          if (copy.warehouseId && !hasWh(copy.warehouseId)) copy.warehouseId = doc.warehouseId;
+          if (copy.productId && !productsById[copy.productId]) copy.productId = '';
+          return copy;
+        });
         // Đảm bảo số phiếu không trùng phiếu đã lưu
         const taken = sameTypeDocs.some(function (d) { return d.docNo === doc.docNo && d.status !== 'CANCELLED'; });
         if (!doc.docNo || taken) {
@@ -490,7 +673,7 @@
         };
       }
       if (doc.lines.length === 0 && docType !== 'KK') {
-        doc.lines.push(createEmptyLine(docType, doc.warehouseId));
+        doc.lines.push(createEmptyLine(docType, doc.warehouseId, doc.warehouseName));
       }
     }
 
@@ -501,9 +684,9 @@
       if (isNew && !isLocked) saveTempDraft(docType, doc);
     }
 
-    function createEmptyLine(type, whId) {
+    function createEmptyLine(type, whId, whName) {
       if (type === 'PN') {
-        return { id: KhoUtils.uid('ln'), productId: '', sku: '', name: '', unit: 'Cái', qty: 1, unitPrice: 0, total: 0, note: '', warehouseId: whId || defaultWhId, locationText: '' };
+        return { id: KhoUtils.uid('ln'), productId: '', sku: '', name: '', unit: '', qty: 1, unitPrice: 0, total: 0, note: '', warehouseId: whId || defaultWhId, warehouseName: whName || '', locationText: '' };
       }
       if (type === 'PX') {
         return { id: KhoUtils.uid('ln'), productId: '', qty: 1, unitPrice: 0, manualPrice: false, total: 0, note: '' };
@@ -554,16 +737,22 @@
 
       let specificFields = '';
       if (docType === 'PN') {
+        const curSupObj = suppliers.find(function (s) { return s.id === doc.supplierId; });
+        const curSupDisplay = doc.supplierName !== undefined ? doc.supplierName : (curSupObj ? curSupObj.name : '');
+        const curWhObj = warehouses.find(function (w) { return w.id === doc.warehouseId; });
+        const curWhDisplay = doc.warehouseName !== undefined ? doc.warehouseName : (curWhObj ? curWhObj.name : '');
         specificFields = `
           <div class="field">
             <label class="field-label">Nhà cung cấp</label>
-            <select class="select" id="df-supplier" ${isLocked ? 'disabled' : ''}>${supOpts}</select>
+            <input class="input" id="df-supplier-input" value="${e(curSupDisplay)}" placeholder="Chọn hoặc gõ tên NCC mới..." ${isLocked ? 'disabled' : ''} />
           </div>
           <div class="field">
             <label class="field-label">Kho nhập chính *</label>
-            <select class="select" id="df-wh" ${isLocked ? 'disabled' : ''}>${whOpts(doc.warehouseId)}</select>
+            <input class="input" id="df-wh-input" value="${e(curWhDisplay)}" placeholder="Chọn kho hoặc gõ tên kho mới..." ${isLocked ? 'disabled' : ''} />
           </div>`;
       } else if (docType === 'PX') {
+        const curRecObj = receivers.find(function (r) { return r.id === doc.receiverId; });
+        const curRecDisplay = doc.receiverName !== undefined ? doc.receiverName : (curRecObj ? curRecObj.name : '');
         specificFields = `
           <div class="field">
             <label class="field-label">Kho xuất *</label>
@@ -571,7 +760,7 @@
           </div>
           <div class="field">
             <label class="field-label">Người / Bộ phận nhận</label>
-            <select class="select" id="df-receiver" ${isLocked ? 'disabled' : ''}>${recOpts}</select>
+            <input class="input" id="df-receiver-input" value="${e(curRecDisplay)}" placeholder="Chọn hoặc gõ tên người nhận..." ${isLocked ? 'disabled' : ''} />
           </div>
           <div class="field">
             <label class="field-label">Lý do xuất</label>
@@ -626,11 +815,7 @@
             <input class="input" type="date" id="df-date" value="${e(doc.docDate)}" ${isLocked ? 'disabled' : ''} />
           </div>
           ${specificFields}
-          <div class="field">
-            <label class="field-label">Trạng thái</label>
-            <div style="padding-top:6px">${statusBadgeHTML(doc.status)}</div>
-          </div>
-          <div class="field" style="grid-column: 1 / -1">
+          <div class="field" style="${docType === 'PX' ? 'grid-column: span 3' : 'grid-column: 1 / -1'}">
             <label class="field-label">Ghi chú chung</label>
             <input class="input" id="df-note" value="${e(doc.note || '')}" placeholder="Diễn giải nội dung chứng từ..." ${isLocked ? 'disabled' : ''} />
           </div>
@@ -658,17 +843,17 @@
             <table class="erp-table">
               <thead>
                 <tr>
-                  <th class="tc" style="width:42px">STT</th>
-                  <th style="min-width:150px">Mã hàng</th>
-                  <th style="min-width:185px">Tên hàng</th>
-                  <th class="tc" style="width:72px">ĐVT</th>
-                  <th class="tr" style="width:92px">SL</th>
-                  <th class="tr" style="width:120px">Giá nhập (ĐG)</th>
-                  <th class="tr" style="width:125px">TT (Thành tiền)</th>
-                  <th style="min-width:120px">Ghi chú</th>
-                  <th style="min-width:140px">Kho</th>
-                  <th style="min-width:140px">Vị trí để (Kệ/Hộp)</th>
-                  ${!isLocked ? '<th class="tc" style="width:42px"></th>' : ''}
+                  <th class="tc" style="width:36px">STT</th>
+                  <th style="min-width:120px">Mã hàng</th>
+                  <th style="min-width:155px">Tên hàng</th>
+                  <th class="tc" style="width:82px">ĐVT</th>
+                  <th class="tr" style="width:74px">SL</th>
+                  <th class="tr" style="width:108px">Giá nhập (ĐG)</th>
+                  <th class="tr" style="width:104px">TT (Thành tiền)</th>
+                  <th style="min-width:100px">Ghi chú</th>
+                  <th style="min-width:120px">Kho</th>
+                  <th style="min-width:96px">Vị trí (Kệ/Hộp)</th>
+                  ${!isLocked ? '<th class="tc" style="width:36px"></th>' : ''}
                 </tr>
               </thead>
               <tbody>
@@ -677,7 +862,7 @@
                   const tt = Math.round((Number(ln.qty) || 0) * (Number(ln.unitPrice) || 0));
                   const skuVal = p ? p.sku : (ln.sku || '');
                   const nameVal = p ? p.name : (ln.name || '');
-                  const unitVal = p ? p.unit : (ln.unit || 'Cái');
+                  const unitVal = p ? p.unit : (ln.unit || '');
                   const locVal = ln.locationText || (p ? KhoUtils.formatLocation(p) : '');
                   return `
                     <tr data-line-idx="${idx}">
@@ -686,23 +871,23 @@
                         <input class="input input-sm mono ln-sku-input" data-idx="${idx}" value="${e(skuVal)}" placeholder="Mã (hoặc bỏ trống)..." ${isLocked ? 'disabled' : ''} />
                       </td>
                       <td>
-                        <input class="input input-sm fw-600 ln-name" data-idx="${idx}" value="${e(nameVal)}" placeholder="Nhập tên mặt hàng..." ${isLocked ? 'disabled' : (p ? 'readonly' : '')} />
+                        <input class="input input-sm fw-600 ln-name" data-idx="${idx}" value="${e(nameVal)}" placeholder="Nhập tên mặt hàng..." ${isLocked ? 'disabled' : (p ? 'readonly title="Tên theo danh mục"' : '')} />
                       </td>
                       <td>
-                        <input class="input input-sm tc ln-unit" data-idx="${idx}" value="${e(unitVal)}" list="pn-unit-list" ${isLocked ? 'disabled' : (p ? 'readonly' : '')} />
+                        <input class="input input-sm tc ln-unit" data-idx="${idx}" value="${e(unitVal)}" placeholder="ĐVT..." autocomplete="off" ${isLocked ? 'disabled' : (p ? 'readonly title="ĐVT theo danh mục"' : '')} />
                       </td>
                       <td>
                         <input class="input input-sm num ln-qty" type="number" min="0" step="any" data-idx="${idx}" value="${ln.qty}" ${isLocked ? 'disabled' : ''} />
                       </td>
                       <td>
-                        <input class="input input-sm num ln-price" type="number" min="0" step="1000" data-idx="${idx}" value="${ln.unitPrice}" ${isLocked ? 'disabled' : ''} />
+                        <input class="input input-sm num ln-price" type="number" min="0" step="any" data-idx="${idx}" value="${ln.unitPrice}" ${isLocked ? 'disabled' : ''} />
                       </td>
                       <td class="tr fw-700 ln-total" data-idx="${idx}">${KhoUtils.formatMoney(tt)}</td>
                       <td>
                         <input class="input input-sm ln-note" data-idx="${idx}" value="${e(ln.note || '')}" placeholder="Ghi chú..." ${isLocked ? 'disabled' : ''} />
                       </td>
                       <td>
-                        <select class="select select-sm ln-wh" data-idx="${idx}" ${isLocked ? 'disabled' : ''}>${whOptsForLine(ln.warehouseId || doc.warehouseId)}</select>
+                        <input class="input input-sm ln-wh-input" data-idx="${idx}" value="${e(ln.warehouseName !== undefined && ln.warehouseName !== '' ? ln.warehouseName : ((warehouses.find(function (w) { return w.id === (ln.warehouseId || doc.warehouseId); }) || {}).name || doc.warehouseName || ''))}" placeholder="Chọn hoặc gõ kho mới..." ${isLocked ? 'disabled' : ''} />
                       </td>
                       <td>
                         <input class="input input-sm ln-loc" data-idx="${idx}" value="${e(locVal === '—' ? '' : locVal)}" placeholder="Kệ - Hộp" ${isLocked ? 'disabled' : ''} />
@@ -712,11 +897,6 @@
                 }).join('')}
               </tbody>
             </table>
-            <datalist id="pn-unit-list">
-              <option value="Cái"/><option value="Bộ"/><option value="Lít"/><option value="Can"/>
-              <option value="Hộp"/><option value="Thùng"/><option value="Sợi"/><option value="Vòng"/>
-              <option value="Đôi"/><option value="Kg"/><option value="Mét"/><option value="Cuộn"/>
-            </datalist>
           </div>`;
       }
 
@@ -762,7 +942,7 @@
                         </div>
                       </td>
                       <td>
-                        <input class="input input-sm num ln-price" type="number" min="0" step="1000" data-idx="${idx}" value="${ln.unitPrice}" ${isLocked || !ln.manualPrice ? 'disabled' : ''} />
+                        <input class="input input-sm num ln-price" type="number" min="0" step="any" data-idx="${idx}" value="${ln.unitPrice}" ${isLocked || !ln.manualPrice ? 'disabled' : ''} />
                         ${!isLocked ? `
                           <label style="display:flex;align-items:center;gap:4px;font-size:11px;color:#64748b;margin-top:2px;cursor:pointer">
                             <input type="checkbox" class="ln-manual-price" data-idx="${idx}" ${ln.manualPrice ? 'checked' : ''} />
@@ -869,7 +1049,7 @@
                       ${diff > 0 ? '+' : ''}${KhoUtils.formatQty(diff)}
                     </td>
                     <td>
-                      <input class="input input-sm num ln-price" type="number" min="0" step="1000" data-idx="${idx}" value="${ln.unitPrice}" ${isLocked ? 'disabled' : ''} />
+                      <input class="input input-sm num ln-price" type="number" min="0" step="any" data-idx="${idx}" value="${ln.unitPrice}" ${isLocked ? 'disabled' : ''} />
                     </td>
                     <td><input class="input input-sm ln-note" data-idx="${idx}" value="${e(ln.note || '')}" placeholder="Nguyên nhân lệch..." ${isLocked ? 'disabled' : ''} /></td>
                     ${!isLocked ? `<td class="tc"><button class="btn btn-xs btn-outline-danger ln-del" data-idx="${idx}">${KhoIcons.svg('x', 13)}</button></td>` : ''}
@@ -890,8 +1070,11 @@
       const dfDate = body.querySelector('#df-date');
       const dfNote = body.querySelector('#df-note');
       const dfWh = body.querySelector('#df-wh');
+      const dfWhInput = body.querySelector('#df-wh-input');
       const dfSup = body.querySelector('#df-supplier');
+      const dfSupInput = body.querySelector('#df-supplier-input');
       const dfRec = body.querySelector('#df-receiver');
+      const dfRecInput = body.querySelector('#df-receiver-input');
       const dfReason = body.querySelector('#df-reason');
       const dfFromWh = body.querySelector('#df-from-wh');
       const dfToWh = body.querySelector('#df-to-wh');
@@ -915,6 +1098,117 @@
           recalcDraftLineCostsAndRender();
           persistTemp();
         };
+      }
+
+      function getWhComboItems() {
+        const items = warehouses.map(function (w) {
+          return { id: w.id, label: w.name, sub: w.code };
+        });
+        const extraNames = {};
+        if (doc.warehouseName && !doc.warehouseId) extraNames[doc.warehouseName.trim()] = true;
+        doc.lines.forEach(function (ln) {
+          if (ln.warehouseName && !ln.warehouseId) extraNames[ln.warehouseName.trim()] = true;
+        });
+        Object.keys(extraNames).forEach(function (nm) {
+          if (!nm) return;
+          const exists = items.some(function (it) { return KhoUtils.normalizeText(it.label) === KhoUtils.normalizeText(nm); });
+          if (!exists) items.push({ id: '', label: nm, sub: 'Kho mới' });
+        });
+        return items;
+      }
+
+      function applyHeaderWhText(rawText) {
+        const prevWhId = doc.warehouseId;
+        const prevWhName = doc.warehouseName || ((warehouses.find(function (w) { return w.id === prevWhId; }) || {}).name || '');
+        const clean = String(rawText || '').trim();
+        const norm = KhoUtils.normalizeText(clean);
+        const match = clean ? warehouses.find(function (w) {
+          return KhoUtils.normalizeText(w.name) === norm || KhoUtils.normalizeText(w.code) === norm;
+        }) : null;
+        if (match) {
+          doc.warehouseId = match.id;
+          doc.warehouseName = match.name;
+        } else {
+          doc.warehouseId = '';
+          doc.warehouseName = clean;
+        }
+        if (docType === 'PN') {
+          doc.lines.forEach(function (ln, idx) {
+            const lnCurName = ln.warehouseName || ((warehouses.find(function (w) { return w.id === ln.warehouseId; }) || {}).name || '');
+            const followedHeader = (!ln.warehouseId && !ln.warehouseName) ||
+              (prevWhId && ln.warehouseId === prevWhId) ||
+              (prevWhName && KhoUtils.normalizeText(lnCurName) === KhoUtils.normalizeText(prevWhName));
+            if (followedHeader) {
+              ln.warehouseId = doc.warehouseId;
+              ln.warehouseName = doc.warehouseName;
+              const lnInp = body.querySelector(`.ln-wh-input[data-idx="${idx}"]`);
+              if (lnInp) lnInp.value = doc.warehouseName || '';
+            }
+          });
+        }
+        persistTemp();
+      }
+
+      if (dfWhInput && !isLocked) {
+        dfWhInput.oninput = function () {
+          applyHeaderWhText(dfWhInput.value);
+        };
+        KhoUI.attachQuickCombobox(dfWhInput, getWhComboItems, function (chosen) {
+          dfWhInput.value = chosen.label;
+          applyHeaderWhText(chosen.label);
+        }, { newHintPrefix: 'Tự lưu kho mới' });
+      }
+
+      if (dfSupInput && !isLocked) {
+        const getSupItems = function () {
+          return suppliers.map(function (s) { return { id: s.id, label: s.name, sub: s.code }; });
+        };
+        const applySupText = function (rawText) {
+          const clean = String(rawText || '').trim();
+          const norm = KhoUtils.normalizeText(clean);
+          const match = clean ? suppliers.find(function (s) {
+            return KhoUtils.normalizeText(s.name) === norm || KhoUtils.normalizeText(s.code) === norm;
+          }) : null;
+          if (match) {
+            doc.supplierId = match.id;
+            doc.supplierName = match.name;
+          } else {
+            doc.supplierId = '';
+            doc.supplierName = clean;
+          }
+          persistTemp();
+        };
+        dfSupInput.oninput = function () { applySupText(dfSupInput.value); };
+        KhoUI.attachQuickCombobox(dfSupInput, getSupItems, function (chosen) {
+          dfSupInput.value = chosen.label;
+          applySupText(chosen.label);
+        }, { newHintPrefix: 'Tự lưu NCC mới' });
+      }
+
+      if (dfRecInput && !isLocked) {
+        const getRecItems = function () {
+          return receivers.map(function (r) { return { id: r.id, label: r.name, sub: r.code }; });
+        };
+        const applyRecText = function (rawText) {
+          const clean = String(rawText || '').trim();
+          const norm = KhoUtils.normalizeText(clean);
+          const match = clean ? receivers.find(function (r) {
+            return KhoUtils.normalizeText(r.name) === norm || KhoUtils.normalizeText(r.code) === norm;
+          }) : null;
+          if (match) {
+            doc.receiverId = match.id;
+            doc.receiverName = match.name;
+          } else {
+            doc.receiverId = '';
+            doc.receiverName = clean;
+          }
+          persistTemp();
+        };
+        dfRecInput.oninput = function () { applyRecText(dfRecInput.value); };
+        KhoUI.attachQuickCombobox(dfRecInput, getRecItems, function (chosen) {
+          dfRecInput.value = chosen.label;
+          applyRecText(chosen.label);
+        }, { newHintPrefix: 'Tự lưu người nhận mới' });
       }
 
       if (dfWh) {
@@ -989,7 +1283,13 @@
         ln.name = chosen.name;
         ln.unit = chosen.unit;
         if (docType === 'PN') {
-          ln.warehouseId = doc.warehouseId || chosen.defaultWarehouseId || defaultWhId;
+          if (doc.warehouseName && !doc.warehouseId) {
+            ln.warehouseId = '';
+            ln.warehouseName = doc.warehouseName;
+          } else if (!ln.warehouseName || ln.warehouseId) {
+            ln.warehouseId = doc.warehouseId || chosen.defaultWarehouseId || defaultWhId;
+            ln.warehouseName = '';
+          }
           ln.locationText = KhoUtils.formatLocation(chosen);
           ln.unitPrice = Number(chosen.refImportPrice) || 0;
           ln.total = Math.round((Number(ln.qty) || 0) * ln.unitPrice);
@@ -1014,7 +1314,17 @@
       function bindLineEvents(holder) {
         const asOf = getAsOfLedger();
 
-        // Searchable SKU Combobox cho từng dòng (trên PN cho phép gõ mã mới tự lưu)
+        // Searchable SKU Combobox cho từng dòng (trên PN cho phép gõ mã mới tự lưu; trên PX/CK ưu tiên hiện hàng còn tồn trước)
+        const skuSortFn = (docType === 'PX' || docType === 'CK')
+          ? function (a, b) {
+              const checkWh = docType === 'PX' ? doc.warehouseId : doc.fromWarehouseId;
+              const qa = KhoEngine.getStockInfo(asOf, checkWh, a.id).qty;
+              const qb = KhoEngine.getStockInfo(asOf, checkWh, b.id).qty;
+              if ((qb > 0) !== (qa > 0)) return qb > 0 ? 1 : -1;
+              return qb - qa;
+            }
+          : null;
+
         holder.querySelectorAll('.ln-sku-input').forEach(function (inp) {
           const idx = parseInt(inp.getAttribute('data-idx'), 10);
           KhoUI.attachSkuCombobox(
@@ -1037,6 +1347,7 @@
             },
             {
               allowCustom: docType === 'PN',
+              sortFn: skuSortFn,
               onCustomEnter: function () {
                 const nameInp = holder.querySelector(`tr[data-line-idx="${idx}"] .ln-name`);
                 if (nameInp) nameInp.focus();
@@ -1075,12 +1386,32 @@
                     const nameEl = row.querySelector('.ln-name');
                     const unitEl = row.querySelector('.ln-unit');
                     if (nameEl) { nameEl.readOnly = false; nameEl.value = ''; ln.name = ''; }
-                    if (unitEl) { unitEl.readOnly = false; unitEl.value = 'Cái'; ln.unit = 'Cái'; }
+                    if (unitEl) { unitEl.readOnly = false; unitEl.value = ''; ln.unit = ''; }
                   }
                 }
                 ln.sku = inp.value;
               }
               persistTemp();
+            });
+          } else {
+            // PX / CK / KK: nếu gõ khớp chính xác mã hoặc tên hàng thì tự chọn, nếu sửa sang chữ khác thì xóa liên kết cũ
+            inp.addEventListener('input', function () {
+              const ln = doc.lines[idx];
+              const val = inp.value.trim();
+              const norm = KhoUtils.normalizeText(val);
+              const matched = val
+                ? (state.products || []).find(function (p) {
+                    return String(p.sku || '').trim().toUpperCase() === val.toUpperCase() ||
+                      KhoUtils.normalizeText(p.name) === norm;
+                  })
+                : null;
+              if (matched && ln.productId !== matched.id) {
+                applyProductToLine(idx, matched);
+                redrawLinesOnly(idx, docType === 'KK' ? '.ln-actual' : '.ln-qty');
+              } else if (!matched && ln.productId) {
+                ln.productId = '';
+                persistTemp();
+              }
             });
           }
         });
@@ -1093,17 +1424,41 @@
           };
         });
 
+        function getUnitComboItems() {
+          const lineUnits = doc.lines.map(function (l) { return l.unit; });
+          return KhoUtils.getUnitSuggestions(state, lineUnits).map(function (u) {
+            return { id: u, label: u, sub: '' };
+          });
+        }
+
         holder.querySelectorAll('.ln-unit').forEach(function (inp) {
           const idx = parseInt(inp.getAttribute('data-idx'), 10);
           inp.oninput = function () {
             doc.lines[idx].unit = inp.value;
             persistTemp();
           };
+          if (!isLocked) {
+            KhoUI.attachQuickCombobox(inp, getUnitComboItems, function (chosen) {
+              inp.value = chosen.label;
+              doc.lines[idx].unit = chosen.label;
+              persistTemp();
+            }, {
+              newHintPrefix: 'Dùng ĐVT mới',
+              selectOnFocus: true,
+              hideWhenEmpty: true,
+              minWidth: 160,
+              onEnter: function () {
+                const qtyInp = holder.querySelector(`tr[data-line-idx="${idx}"] .ln-qty`);
+                if (qtyInp) { qtyInp.focus(); qtyInp.select(); }
+              },
+            });
+          }
         });
 
         // Cập nhật SL tức thời (không mất focus)
         holder.querySelectorAll('.ln-qty').forEach(function (inp) {
           const idx = parseInt(inp.getAttribute('data-idx'), 10);
+          inp.onfocus = function () { if (typeof inp.select === 'function') inp.select(); };
           inp.oninput = function () {
             const ln = doc.lines[idx];
             ln.qty = Math.max(0, Number(inp.value) || 0);
@@ -1118,11 +1473,15 @@
                 .filter(function (x) { return x.productId === ln.productId; })
                 .reduce(function (s, x) { return s + (Number(x.qty) || 0); }, 0);
               const over = totalReq > st.qty + 1e-6;
-              inp.classList.toggle('input-error', over);
-              const rowEl = holder.querySelector(`tr[data-line-idx="${idx}"]`);
-              if (rowEl) rowEl.classList.toggle('row-danger', over);
-              const errEl = holder.querySelector(`.ln-stock-err[data-idx="${idx}"]`);
-              if (errEl) errEl.textContent = over ? `Vượt tồn (${KhoUtils.formatQty(st.qty)})!` : '';
+              doc.lines.forEach(function (otherLn, oIdx) {
+                if (otherLn.productId !== ln.productId) return;
+                const oInp = holder.querySelector(`.ln-qty[data-idx="${oIdx}"]`);
+                if (oInp) oInp.classList.toggle('input-error', over);
+                const rowEl = holder.querySelector(`tr[data-line-idx="${oIdx}"]`);
+                if (rowEl) rowEl.classList.toggle('row-danger', over);
+                const errEl = holder.querySelector(`.ln-stock-err[data-idx="${oIdx}"]`);
+                if (errEl) errEl.textContent = over ? `Vượt tồn (${KhoUtils.formatQty(st.qty)})!` : '';
+              });
             }
             refreshFooterSummary(body);
             persistTemp();
@@ -1135,7 +1494,7 @@
               priceInp.focus();
               priceInp.select();
             } else if (idx === doc.lines.length - 1) {
-              doc.lines.push(createEmptyLine(docType, doc.warehouseId));
+              doc.lines.push(createEmptyLine(docType, doc.warehouseId, doc.warehouseName));
               redrawLinesOnly(doc.lines.length - 1, '.ln-sku-input');
             } else {
               const nextSku = holder.querySelector(`tr[data-line-idx="${idx + 1}"] .ln-sku-input`);
@@ -1146,6 +1505,7 @@
 
         holder.querySelectorAll('.ln-price').forEach(function (inp) {
           const idx = parseInt(inp.getAttribute('data-idx'), 10);
+          inp.onfocus = function () { if (typeof inp.select === 'function') inp.select(); };
           inp.oninput = function () {
             const ln = doc.lines[idx];
             ln.unitPrice = Math.max(0, Math.round(Number(inp.value) || 0));
@@ -1163,7 +1523,7 @@
             if (ev.key !== 'Enter') return;
             ev.preventDefault();
             if (idx === doc.lines.length - 1) {
-              doc.lines.push(createEmptyLine(docType, doc.warehouseId));
+              doc.lines.push(createEmptyLine(docType, doc.warehouseId, doc.warehouseName));
               redrawLinesOnly(doc.lines.length - 1, '.ln-sku-input');
             } else {
               const nextSku = holder.querySelector(`tr[data-line-idx="${idx + 1}"] .ln-sku-input`);
@@ -1208,9 +1568,30 @@
           inp.oninput = function () { doc.lines[idx].note = inp.value; persistTemp(); };
         });
 
-        holder.querySelectorAll('.ln-wh').forEach(function (sel) {
-          const idx = parseInt(sel.getAttribute('data-idx'), 10);
-          sel.onchange = function () { doc.lines[idx].warehouseId = sel.value; persistTemp(); };
+        holder.querySelectorAll('.ln-wh-input').forEach(function (inp) {
+          const idx = parseInt(inp.getAttribute('data-idx'), 10);
+          const applyLineWh = function (rawText) {
+            const clean = String(rawText || '').trim();
+            const norm = KhoUtils.normalizeText(clean);
+            const match = clean ? warehouses.find(function (w) {
+              return KhoUtils.normalizeText(w.name) === norm || KhoUtils.normalizeText(w.code) === norm;
+            }) : null;
+            if (match) {
+              doc.lines[idx].warehouseId = match.id;
+              doc.lines[idx].warehouseName = match.name;
+            } else {
+              doc.lines[idx].warehouseId = '';
+              doc.lines[idx].warehouseName = clean;
+            }
+            persistTemp();
+          };
+          inp.oninput = function () { applyLineWh(inp.value); };
+          if (!isLocked) {
+            KhoUI.attachQuickCombobox(inp, getWhComboItems, function (chosen) {
+              inp.value = chosen.label;
+              applyLineWh(chosen.label);
+            }, { newHintPrefix: 'Tự lưu kho mới' });
+          }
         });
 
         holder.querySelectorAll('.ln-loc').forEach(function (inp) {
@@ -1233,7 +1614,7 @@
       const addLineBtn = body.querySelector('#btn-add-line');
       if (addLineBtn) {
         addLineBtn.onclick = function () {
-          doc.lines.push(createEmptyLine(docType, doc.warehouseId));
+          doc.lines.push(createEmptyLine(docType, doc.warehouseId, doc.warehouseName));
           redrawLinesOnly(doc.lines.length - 1, '.ln-sku-input');
         };
       }
@@ -1347,14 +1728,26 @@
 
         const simState = JSON.parse(JSON.stringify(state));
         let createdNames = [];
-        let preparedLines = cleanLines;
+        let createdWarehouses = [];
+        let createdSuppliers = [];
+        let createdReceivers = [];
+        let candidate = Object.assign({}, doc, { lines: cleanLines });
         if (docType === 'PN') {
-          const mat = materializePNProducts(simState, cleanLines, doc.warehouseId);
-          preparedLines = mat.lines;
+          if (!doc.warehouseId && !(doc.warehouseName && doc.warehouseName.trim())) {
+            KhoUI.toast('Vui lòng chọn hoặc gõ tên Kho nhập chính.', 'warning');
+            return null;
+          }
+          const mat = materializePNEntities(simState, doc, cleanLines);
+          candidate = mat.doc;
           createdNames = mat.createdNames;
+          createdWarehouses = mat.createdWarehouses;
+          createdSuppliers = mat.createdSuppliers;
+        } else if (docType === 'PX') {
+          const matPx = materializePXEntities(simState, candidate);
+          candidate = matPx.doc;
+          createdReceivers = matPx.createdReceivers;
         }
 
-        const candidate = Object.assign({}, doc, { lines: preparedLines });
         if (requireApprovalValidation) {
           const check = KhoEngine.validateDocumentMutation(simState, candidate, 'APPROVED');
           if (!check.ok) {
@@ -1363,7 +1756,43 @@
           }
         }
 
-        return { simState: simState, candidate: candidate, createdNames: createdNames };
+        return {
+          simState: simState,
+          candidate: candidate,
+          createdNames: createdNames,
+          createdWarehouses: createdWarehouses,
+          createdSuppliers: createdSuppliers,
+          createdReceivers: createdReceivers,
+        };
+      }
+
+      function buildAutoSavedSuffix(prep) {
+        const parts = [];
+        if (prep.createdWarehouses.length > 0) parts.push(`${prep.createdWarehouses.length} kho mới (${prep.createdWarehouses.join(', ')})`);
+        if (prep.createdSuppliers.length > 0) parts.push(`${prep.createdSuppliers.length} NCC mới`);
+        if (prep.createdReceivers.length > 0) parts.push(`${prep.createdReceivers.length} người nhận mới`);
+        if (prep.createdNames.length > 0) parts.push(`${prep.createdNames.length} mặt hàng mới`);
+        return parts.length > 0 ? ` & tự lưu ${parts.join(', ')}` : '';
+      }
+
+      function syncAutoCreatedEntities(draft, prep, docNo) {
+        if (docType === 'PN') {
+          if (prep.createdWarehouses.length > 0) {
+            draft.warehouses = prep.simState.warehouses;
+            ctx.pushAudit(draft, 'TỰ THÊM KHO', 'WAREHOUSE', docNo, `Tự lưu kho mới từ ${docNo}: ${prep.createdWarehouses.join(', ')}`);
+          }
+          if (prep.createdSuppliers.length > 0) {
+            draft.partners = prep.simState.partners;
+            ctx.pushAudit(draft, 'TỰ THÊM NCC', 'PARTNER', docNo, `Tự lưu NCC mới từ ${docNo}: ${prep.createdSuppliers.join(', ')}`);
+          }
+          if (prep.createdNames.length > 0) {
+            draft.products = prep.simState.products;
+            ctx.pushAudit(draft, 'TỰ THÊM HÀNG', 'PRODUCT', docNo, `Tự lưu hàng mới từ ${docNo}: ${prep.createdNames.join(', ')}`);
+          }
+        } else if (docType === 'PX' && prep.createdReceivers.length > 0) {
+          draft.partners = prep.simState.partners;
+          ctx.pushAudit(draft, 'TỰ THÊM NGƯỜI NHẬN', 'PARTNER', docNo, `Tự lưu người nhận từ ${docNo}: ${prep.createdReceivers.join(', ')}`);
+        }
       }
 
       const saveDraftBtn = footer.querySelector('#dm-save-draft');
@@ -1375,9 +1804,7 @@
           clearTempDraft(docType);
           KhoUI.closeModal();
           ctx.mutateState(function (draft) {
-            if (docType === 'PN' && prep.createdNames.length > 0) {
-              draft.products = prep.simState.products;
-            }
+            syncAutoCreatedEntities(draft, prep, toSave.docNo);
             const exists = draft.documents.some(function (d) { return d.id === toSave.id; });
             if (exists) {
               draft.documents = draft.documents.map(function (d) { return d.id === toSave.id ? toSave : d; });
@@ -1386,9 +1813,7 @@
               draft.documents.push(toSave);
               ctx.pushAudit(draft, 'TẠO NHÁP', docType, toSave.docNo, `Tạo nháp ${toSave.docNo} (${toSave.lines.length} dòng)`);
             }
-          }, prep.createdNames.length > 0
-            ? `Đã lưu nháp ${toSave.docNo} & tự thêm ${prep.createdNames.length} mặt hàng mới.`
-            : `Đã lưu nháp ${toSave.docNo}.`);
+          }, `Đã lưu nháp ${toSave.docNo}${buildAutoSavedSuffix(prep)}.`);
         };
       }
 
@@ -1401,10 +1826,7 @@
           clearTempDraft(docType);
           KhoUI.closeModal();
           ctx.mutateState(function (draft) {
-            if (docType === 'PN' && prep.createdNames.length > 0) {
-              draft.products = prep.simState.products;
-              ctx.pushAudit(draft, 'TỰ THÊM HÀNG', 'PRODUCT', finalized.docNo, `Tự lưu hàng mới từ ${finalized.docNo}: ${prep.createdNames.join(', ')}`);
-            }
+            syncAutoCreatedEntities(draft, prep, finalized.docNo);
             const exists = draft.documents.some(function (d) { return d.id === finalized.id; });
             if (exists) {
               draft.documents = draft.documents.map(function (d) { return d.id === finalized.id ? finalized : d; });
@@ -1419,9 +1841,7 @@
               finalized.docNo,
               `Duyệt ${meta.singular} ${finalized.docNo}${extra} (${finalized.lines.length} dòng)`
             );
-          }, prep.createdNames.length > 0
-            ? `Đã duyệt ${finalized.docNo} & tự lưu ${prep.createdNames.length} mặt hàng mới vào kho!`
-            : `Đã duyệt & khóa phiếu ${finalized.docNo} thành công!`);
+          }, `Đã duyệt ${finalized.docNo}${buildAutoSavedSuffix(prep)}!`);
         };
       }
     }
@@ -1457,7 +1877,7 @@
     `;
 
     KhoUI.openModal({
-      titleHTML: `${KhoIcons.svg(meta.icon, 17)}<span>${isNew ? 'Tạo ' + meta.singular + ' mới' : meta.singular + ': ' + e(doc.docNo)}</span>`,
+      titleHTML: `${KhoIcons.svg(meta.icon, 17)}<span>${isNew ? 'Tạo ' + meta.singular + ' mới' : meta.singular + ': ' + e(doc.docNo)}</span> ${statusBadgeHTML(doc.status)}`,
       size: 'xl',
       bodyHTML: bodyHTML,
       footerHTML: footerHTML,
@@ -1468,7 +1888,7 @@
   function renderAuditLogs(container, ctx) {
     const state = ctx.state;
     const e = KhoUtils.escapeHTML;
-    const uiState = ctx.viewState.audit || (ctx.viewState.audit = { search: '' });
+    const uiState = ctx.viewState.audit || (ctx.viewState.audit = { search: '', page: 1 });
     const searchNorm = KhoUtils.normalizeText(uiState.search || '');
 
     const logs = (state.auditLogs || [])
@@ -1479,6 +1899,9 @@
       })
       .slice()
       .sort(function (a, b) { return String(b.timestamp || '').localeCompare(String(a.timestamp || '')); });
+
+    const auditPg = KhoUI.paginate(logs, uiState.page, 30);
+    uiState.page = auditPg.page;
 
     container.innerHTML = `
       <div class="panel">
@@ -1504,7 +1927,7 @@
               <tbody>
                 ${logs.length === 0 ? `
                   <tr><td colspan="5" class="tc muted" style="padding:24px">Chưa có lịch sử thao tác phù hợp.</td></tr>
-                ` : logs.map(function (lg) {
+                ` : auditPg.items.map(function (lg) {
                   return `
                     <tr>
                       <td class="muted">${KhoUtils.formatDateTimeVN(lg.timestamp)}</td>
@@ -1517,13 +1940,20 @@
               </tbody>
             </table>
           </div>
+          ${KhoUI.renderPagerHTML('audit-pager', auditPg)}
         </div>
       </div>`;
+
+    KhoUI.bindPager(container, 'audit-pager', function (p) {
+      uiState.page = p;
+      ctx.rerender();
+    });
 
     const inp = container.querySelector('#audit-search');
     if (inp) {
       inp.oninput = function () {
         uiState.search = inp.value;
+        uiState.page = 1;
         ctx.rerenderKeepFocus('audit-search', inp.selectionStart);
       };
     }

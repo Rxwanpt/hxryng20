@@ -188,26 +188,35 @@
     return { state: seeded, source: 'Khởi tạo mẫu lần đầu' };
   };
 
-  Storage.saveState = async function (state, opts) {
+  let saveQueue = Promise.resolve();
+
+  Storage.saveState = function (state, opts) {
     const normalized = Storage.normalizeState(state);
     normalized.updatedAt = new Date().toISOString();
     const lsOk = writeToLocalStorage(normalized);
-    let idbOk = false;
-    try {
-      idbOk = await writeToIDB(normalized);
-    } catch (e) {
-      idbOk = false;
-    }
-    let serverOk = false;
-    if (canUseServerAPI()) {
+
+    const runPersist = async function () {
+      let idbOk = false;
       try {
-        await pushServerState(normalized, opts && opts.preBackupPrefix);
-        serverOk = true;
+        idbOk = await writeToIDB(normalized);
       } catch (e) {
-        serverOk = false;
+        idbOk = false;
       }
-    }
-    return { serverOk: serverOk, idbOk: idbOk, lsOk: lsOk, updatedAt: normalized.updatedAt };
+      let serverOk = false;
+      if (canUseServerAPI()) {
+        try {
+          await pushServerState(normalized, opts && opts.preBackupPrefix);
+          serverOk = true;
+        } catch (e) {
+          serverOk = false;
+        }
+      }
+      return { serverOk: serverOk, idbOk: idbOk, lsOk: lsOk, updatedAt: normalized.updatedAt };
+    };
+
+    const nextTask = saveQueue.then(runPersist, runPersist);
+    saveQueue = nextTask.then(function () {}, function () {});
+    return nextTask;
   };
 
   Storage.buildBackupPayload = function (state) {

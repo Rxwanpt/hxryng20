@@ -47,17 +47,16 @@
     mutatorFn(next);
     App.state = KhoStorage.normalizeState(next);
     recomputeLedger();
-    const saveRes = await KhoStorage.saveState(App.state);
     if (!silent) renderApp();
+    if (toastMessage) KhoUI.toast(toastMessage, 'success');
+    const saveRes = await KhoStorage.saveState(App.state);
     if (KhoStorage.isServerMode && KhoStorage.isServerMode() && saveRes && !saveRes.serverOk) {
-      KhoUI.toast('Cảnh báo: Không kết nối được máy chủ SQLite, dữ liệu mới chỉ lưu tạm ở trình duyệt!', 'error');
+      KhoUI.toast('Cảnh báo: Không kết nối được máy chủ SQLite, dữ liệu mới chỉ lưu tạm ở trình duyệt!', 'error', 6000);
       return;
     }
     if (saveRes && !saveRes.serverOk && !saveRes.idbOk && !saveRes.lsOk) {
-      KhoUI.toast('Cảnh báo: Không thể lưu dữ liệu. Hãy tải file sao lưu .json!', 'error');
-      return;
+      KhoUI.toast('Cảnh báo: Không thể lưu dữ liệu. Hãy tải file sao lưu .json!', 'error', 6000);
     }
-    if (toastMessage) KhoUI.toast(toastMessage, 'success');
   }
 
   function updateSidebarBadges() {
@@ -99,10 +98,11 @@
       navigateAndOpenDoc: function (docType, docId) {
         if (docType === 'DK') {
           const dkDoc = (App.state.documents || []).find(function (d) { return d.id === docId; });
+          const prevOpening = (App.viewState.master && App.viewState.master.opening) || {};
           App.route = 'catalog';
           App.viewState.master = Object.assign({}, App.viewState.master, {
             tab: 'opening',
-            opening: dkDoc ? { warehouseId: dkDoc.warehouseId, initializedWh: '' } : undefined,
+            opening: dkDoc ? Object.assign({}, prevOpening, { warehouseId: dkDoc.warehouseId }) : prevOpening,
           });
           closeMobileSidebar();
           renderApp();
@@ -228,6 +228,7 @@
           });
           if (!ok) return;
           if (KhoViewDocs.clearAllTempDrafts) KhoViewDocs.clearAllTempDrafts();
+          if (KhoViewMaster.clearOpeningTempDraft) KhoViewMaster.clearOpeningTempDraft();
           App.state = KhoStorage.normalizeState(KhoSampleData.create());
           recomputeLedger();
           await KhoStorage.saveState(App.state, { preBackupPrefix: 'pre_reset' });
@@ -243,6 +244,7 @@
           });
           if (!ok) return;
           if (KhoViewDocs.clearAllTempDrafts) KhoViewDocs.clearAllTempDrafts();
+          if (KhoViewMaster.clearOpeningTempDraft) KhoViewMaster.clearOpeningTempDraft();
           App.state = KhoStorage.normalizeState({
             settings: App.state.settings,
             warehouses: [{ id: 'wh_chinh', code: 'KHO-CHINH', name: 'Kho chính', address: '', manager: '', note: '', active: true }],
@@ -330,6 +332,10 @@
 
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape') {
+        if (KhoUI.hasOpenDropdown && KhoUI.hasOpenDropdown()) {
+          KhoUI.closeAllDropdowns();
+          return;
+        }
         const bd = document.getElementById('modal-backdrop');
         if (bd && !bd.classList.contains('hidden')) {
           KhoUI.closeModal();

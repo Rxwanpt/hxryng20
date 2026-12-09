@@ -7,7 +7,7 @@
 
   const UI = {};
 
-  UI.toast = function (message, type) {
+  UI.toast = function (message, type, duration) {
     const stack = document.getElementById('toast-stack');
     if (!stack) return;
     const item = document.createElement('div');
@@ -15,12 +15,16 @@
     const iconName = type === 'success' ? 'check' : type === 'error' ? 'alert' : 'package';
     item.innerHTML = `${KhoIcons.svg(iconName, 16)}<span>${KhoUtils.escapeHTML(message)}</span>`;
     stack.appendChild(item);
+    const ms = Number(duration) || (type === 'error' ? 5500 : 3800);
     setTimeout(function () {
       if (item.parentNode) item.parentNode.removeChild(item);
-    }, 3800);
+    }, ms);
   };
 
   let activeDropdownCleanup = null;
+  UI.hasOpenDropdown = function () {
+    return !!activeDropdownCleanup;
+  };
   UI.closeAllDropdowns = function () {
     if (activeDropdownCleanup) {
       activeDropdownCleanup();
@@ -181,14 +185,16 @@
       dropdown = null;
       window.removeEventListener('scroll', positionDropdown, true);
       document.removeEventListener('mousedown', handleOutside);
+      if (activeDropdownCleanup === destroyDropdown) activeDropdownCleanup = null;
     }
 
     function positionDropdown() {
       if (!dropdown) return;
       const rect = inputEl.getBoundingClientRect();
       const spaceBelow = window.innerHeight - rect.bottom;
-      dropdown.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - 340)) + 'px';
-      dropdown.style.width = Math.max(320, rect.width + 130) + 'px';
+      const width = Math.min(Math.max(300, rect.width + 110), window.innerWidth - 16);
+      dropdown.style.width = width + 'px';
+      dropdown.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + 'px';
       if (spaceBelow < 230 && rect.top > 240) {
         dropdown.style.top = 'auto';
         dropdown.style.bottom = (window.innerHeight - rect.top + 4) + 'px';
@@ -198,14 +204,23 @@
       }
     }
 
-    function renderOptions() {
+    function renderOptions(showAllOnExact) {
       if (!dropdown) return;
-      const q = KhoUtils.normalizeText(inputEl.value);
-      filtered = (products || []).filter(function (p) {
-        if (!q) return true;
-        const hay = KhoUtils.normalizeText(`${p.sku} ${p.name} ${p.locationShelf || ''} ${p.locationBox || ''}`);
-        return hay.includes(q);
-      }).slice(0, 35);
+      const rawVal = String(inputEl.value || '').trim();
+      const q = KhoUtils.normalizeText(rawVal);
+      const baseList = typeof (opts && opts.sortFn) === 'function'
+        ? (products || []).slice().sort(opts.sortFn)
+        : (products || []);
+
+      const isExactSku = !!q && baseList.some(function (p) {
+        return KhoUtils.normalizeText(p.sku) === q;
+      });
+      filtered = (showAllOnExact && isExactSku) || !q
+        ? baseList.slice(0, 40)
+        : baseList.filter(function (p) {
+            const hay = KhoUtils.normalizeText(`${p.sku} ${p.name} ${p.locationShelf || ''} ${p.locationBox || ''}`);
+            return hay.includes(q);
+          }).slice(0, 40);
 
       if (hiIdx >= filtered.length) hiIdx = allowCustom ? -1 : 0;
       if (filtered.length === 0) {
@@ -243,14 +258,14 @@
       });
     }
 
-    function openDropdown() {
+    function openDropdown(showAllOnExact) {
       UI.closeAllDropdowns();
       dropdown = document.createElement('div');
       dropdown.className = 'sku-dropdown';
       document.body.appendChild(dropdown);
       activeDropdownCleanup = destroyDropdown;
       positionDropdown();
-      renderOptions();
+      renderOptions(showAllOnExact);
       window.addEventListener('scroll', positionDropdown, true);
       document.addEventListener('mousedown', handleOutside);
     }
@@ -263,13 +278,13 @@
 
     inputEl.addEventListener('focus', function () {
       hiIdx = allowCustom ? -1 : 0;
-      openDropdown();
+      openDropdown(true);
     });
 
     inputEl.addEventListener('input', function () {
       hiIdx = allowCustom ? -1 : 0;
-      if (!dropdown) openDropdown();
-      else renderOptions();
+      if (!dropdown) openDropdown(false);
+      else renderOptions(false);
     });
 
     inputEl.addEventListener('keydown', function (ev) {
@@ -302,6 +317,187 @@
         }
       } else if (ev.key === 'Escape') {
         destroyDropdown();
+      }
+    });
+  };
+
+  /**
+   * Combobox chọn nhanh hoặc tự gõ tên mới (dùng cho Kho mới, Nhà cung cấp mới trên Phiếu Nhập).
+   * items: [{ id, label, sub }]
+   */
+  UI.attachQuickCombobox = function (inputEl, getItemsFn, onSelect, options) {
+    if (!inputEl) return;
+    const opts = options || {};
+    const newHintPrefix = opts.newHintPrefix || 'Tự lưu mới';
+    let dropdown = null;
+    let filtered = [];
+    let hiIdx = -1;
+
+    function destroyDropdown() {
+      if (dropdown && dropdown.parentNode) dropdown.parentNode.removeChild(dropdown);
+      dropdown = null;
+      window.removeEventListener('scroll', positionDropdown, true);
+      document.removeEventListener('mousedown', handleOutside);
+      if (activeDropdownCleanup === destroyDropdown) activeDropdownCleanup = null;
+    }
+
+    function positionDropdown() {
+      if (!dropdown) return;
+      const rect = inputEl.getBoundingClientRect();
+      const minW = opts.minWidth || 210;
+      const width = Math.min(Math.max(rect.width, minW), window.innerWidth - 16);
+      let left = rect.left;
+      if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8);
+      dropdown.style.left = left + 'px';
+      dropdown.style.width = width + 'px';
+      dropdown.style.minWidth = minW + 'px';
+      const spaceBelow = window.innerHeight - rect.bottom;
+      if (spaceBelow < 180 && rect.top > 200) {
+        dropdown.style.top = 'auto';
+        dropdown.style.bottom = (window.innerHeight - rect.top + 4) + 'px';
+      } else {
+        dropdown.style.bottom = 'auto';
+        dropdown.style.top = (rect.bottom + 4) + 'px';
+      }
+    }
+
+    function renderOptions(showAll) {
+      if (!dropdown) return;
+      const items = typeof getItemsFn === 'function' ? (getItemsFn() || []) : [];
+      const rawVal = String(inputEl.value || '').trim();
+      const q = KhoUtils.normalizeText(rawVal);
+      const exactMatch = items.some(function (it) {
+        return KhoUtils.normalizeText(it.label) === q || (it.sub && KhoUtils.normalizeText(it.sub) === q);
+      });
+
+      filtered = (showAll || !q || exactMatch)
+        ? items.slice(0, 35)
+        : items.filter(function (it) {
+            return KhoUtils.normalizeText(`${it.label} ${it.sub || ''}`).includes(q);
+          }).slice(0, 35);
+
+      if (hiIdx >= filtered.length) hiIdx = -1;
+      const e = KhoUtils.escapeHTML;
+      const rowsHTML = filtered.map(function (it, i) {
+        const isCur = rawVal && KhoUtils.normalizeText(it.label) === q;
+        return `
+          <div class="sku-option ${i === hiIdx ? 'highlighted' : ''}" data-idx="${i}">
+            <div class="sku-option-top">
+              <span>${e(it.label)}</span>
+              ${isCur ? '<span class="badge badge-success">Đang chọn</span>' : (it.sub ? `<span class="muted" style="font-size:11px">${e(it.sub)}</span>` : '')}
+            </div>
+          </div>`;
+      }).join('');
+
+      const createHTML = (rawVal && !exactMatch)
+        ? `<div class="sku-option" data-create-custom="1" style="border-top:1px solid var(--border);background:#f0fdf4">
+             <div class="sku-option-top" style="color:#047857">
+               <span>+ ${e(newHintPrefix)}: "${e(rawVal)}"</span>
+             </div>
+           </div>`
+        : '';
+
+      if (!rowsHTML && !createHTML) {
+        if (opts.hideWhenEmpty) {
+          destroyDropdown();
+          return;
+        }
+        dropdown.innerHTML = '<div class="sku-option"><div class="muted">Gõ tên mới để tự động tạo &amp; lưu</div></div>';
+        return;
+      }
+
+      dropdown.innerHTML = rowsHTML + createHTML;
+
+      dropdown.querySelectorAll('.sku-option[data-idx]').forEach(function (el) {
+        el.onmousedown = function (ev) {
+          ev.preventDefault();
+          const idx = parseInt(el.getAttribute('data-idx'), 10);
+          if (filtered[idx]) {
+            destroyDropdown();
+            onSelect(filtered[idx]);
+          }
+        };
+      });
+      const createEl = dropdown.querySelector('[data-create-custom]');
+      if (createEl) {
+        createEl.onmousedown = function (ev) {
+          ev.preventDefault();
+          destroyDropdown();
+          onSelect({ id: '', label: rawVal, isCustom: true });
+        };
+      }
+    }
+
+    function openDropdown(showAll) {
+      if (inputEl.disabled || inputEl.readOnly) return;
+      UI.closeAllDropdowns();
+      dropdown = document.createElement('div');
+      dropdown.className = 'sku-dropdown quick-dropdown';
+      document.body.appendChild(dropdown);
+      activeDropdownCleanup = destroyDropdown;
+      positionDropdown();
+      renderOptions(showAll);
+      window.addEventListener('scroll', positionDropdown, true);
+      document.addEventListener('mousedown', handleOutside);
+    }
+
+    function handleOutside(ev) {
+      if (ev.target !== inputEl && (!dropdown || !dropdown.contains(ev.target))) {
+        destroyDropdown();
+      }
+    }
+
+    inputEl.addEventListener('focus', function () {
+      if (inputEl.disabled || inputEl.readOnly) return;
+      if (opts.selectOnFocus && typeof inputEl.select === 'function') {
+        inputEl.select();
+      }
+      hiIdx = -1;
+      openDropdown(true);
+    });
+
+    inputEl.addEventListener('click', function () {
+      if (!dropdown && !inputEl.disabled && !inputEl.readOnly) {
+        hiIdx = -1;
+        openDropdown(true);
+      }
+    });
+
+    inputEl.addEventListener('input', function () {
+      if (inputEl.disabled || inputEl.readOnly) return;
+      hiIdx = -1;
+      if (!dropdown) openDropdown(false);
+      else renderOptions(false);
+    });
+
+    inputEl.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Tab' || ev.key === 'Escape') {
+        destroyDropdown();
+        return;
+      }
+      if (!dropdown) return;
+      if (ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        if (filtered.length > 0) {
+          hiIdx = (hiIdx + 1) % filtered.length;
+          renderOptions(false);
+        }
+      } else if (ev.key === 'ArrowUp') {
+        ev.preventDefault();
+        if (filtered.length > 0) {
+          hiIdx = hiIdx <= 0 ? filtered.length - 1 : hiIdx - 1;
+          renderOptions(false);
+        }
+      } else if (ev.key === 'Enter') {
+        ev.preventDefault();
+        if (filtered.length > 0 && hiIdx >= 0) {
+          const chosen = filtered[hiIdx];
+          destroyDropdown();
+          onSelect(chosen);
+        } else {
+          destroyDropdown();
+        }
+        if (typeof opts.onEnter === 'function') opts.onEnter();
       }
     });
   };

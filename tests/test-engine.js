@@ -286,6 +286,93 @@ const obFail = KhoViewMaster.applyOpeningBalances(obState, 'wh_chinh', '2026-12-
 });
 assert(!obFail.ok, 'Must block lowering opening balance below exported qty');
 
+// 13. Test auto-save new warehouse + new supplier + new product from PN (`materializePNEntities`)
+const autoWhState = KhoStorage.normalizeState({
+  settings: { defaultMinStock: 3 },
+  warehouses: [{ id: 'wh_chinh', code: 'KHO-CHINH', name: 'Kho chính', active: true }],
+  products: [],
+  partners: [],
+  documents: [],
+});
+const pnDocRaw = {
+  id: 'doc_pn_new', type: 'PN', docNo: 'PN-20261209-001', docDate: '2026-12-09', status: 'DRAFT',
+  warehouseId: '', warehouseName: 'Kho Tầng 2',
+  supplierId: '', supplierName: 'Công ty Vật tư Miền Bắc',
+  lines: [],
+};
+const pnLinesRaw = [
+  { id: 'ln1', productId: '', sku: 'BU-01', name: 'Bu lông M8', unit: 'Hộp', qty: 5, unitPrice: 30000, warehouseId: '', warehouseName: 'Kho Tầng 2', locationText: 'K1 - H1' },
+  { id: 'ln2', productId: '', sku: 'DAU-01', name: 'Dầu máy', unit: 'Can', qty: 4, unitPrice: 150000, warehouseId: '', warehouseName: 'Kho Phụ Lạnh', locationText: '' },
+  { id: 'ln3', productId: '', sku: 'VT-01', name: 'Băng keo', unit: 'Cuộn', qty: 6, unitPrice: 10000, warehouseId: '', warehouseName: 'kho chính', locationText: '' },
+];
+const matEnt = KhoViewDocs.materializePNEntities(autoWhState, pnDocRaw, pnLinesRaw);
+assertEq(autoWhState.warehouses.length, 3, 'Created 2 new warehouses (Kho Tầng 2, Kho Phụ Lạnh), reused Kho chính');
+assertEq(matEnt.createdWarehouses.length, 2, 'Reported 2 created warehouses');
+assertEq(matEnt.createdSuppliers.length, 1, 'Auto-created 1 new supplier');
+assertEq(matEnt.doc.warehouseId, autoWhState.warehouses[1].id, 'Doc header linked to Kho Tầng 2');
+assertEq(matEnt.lines[0].warehouseId, autoWhState.warehouses[1].id, 'Line 1 linked to Kho Tầng 2');
+assertEq(matEnt.lines[1].warehouseId, autoWhState.warehouses[2].id, 'Line 2 linked to Kho Phụ Lạnh');
+assertEq(matEnt.lines[2].warehouseId, 'wh_chinh', 'Line 3 matched existing Kho chính case-insensitively');
+assertEq(autoWhState.products[0].defaultWarehouseId, autoWhState.warehouses[1].id, 'Auto-created product defaultWarehouseId linked to Kho Tầng 2');
+assert(matEnt.doc.warehouseName === undefined && matEnt.lines[0].warehouseName === undefined, 'Temp helper fields cleaned before save');
+
+// 14. Test multi-warehouse 1-click batch save on Opening Balances
+const batchRes = KhoViewMaster.applyOpeningBalancesBatch(autoWhState, {
+  wh_chinh: { docDate: '2026-12-01', lines: {} },
+  [autoWhState.warehouses[1].id]: { docDate: '2026-12-01', lines: {} },
+});
+const p1Id = autoWhState.products[0].id;
+const p2Id = autoWhState.products[1].id;
+const batchPayload = {};
+batchPayload['wh_chinh'] = { docDate: '2026-12-01', lines: {} };
+batchPayload['wh_chinh'].lines[p1Id] = { qty: 8, unitPrice: 30000, note: 'Đầu kỳ kho chính' };
+batchPayload[autoWhState.warehouses[1].id] = { docDate: '2026-12-01', lines: {} };
+batchPayload[autoWhState.warehouses[1].id].lines[p2Id] = { qty: 3, unitPrice: 150000, note: 'Đầu kỳ tầng 2' };
+const batchOk = KhoViewMaster.applyOpeningBalancesBatch(autoWhState, batchPayload);
+assert(batchOk.ok, 'Multi-warehouse batch save ok');
+assertEq(batchOk.whCount, 2, 'Saved 2 warehouses in 1 click');
+assertEq(batchOk.count, 2, 'Saved 2 product lines total');
+assertEq(batchOk.totalValue, 8 * 30000 + 3 * 150000, 'Batch opening balance total value');
+const dkDocs = autoWhState.documents.filter(function (d) { return d.type === 'DK'; });
+assertEq(dkDocs.length, 2, 'Created 2 DK docs in one save');
+
+// 15. Test same-day sorting priority (DK/PN approved AFTER PX on the same date MUST sort before PX)
+const sameDayState = KhoStorage.normalizeState({
+  settings: { defaultMinStock: 3 },
+  warehouses: [{ id: 'wh_chinh', code: 'KHO-CHINH', name: 'Kho chính', active: true }],
+  products: [{ id: 'p_sd', sku: 'SD-01', name: 'Hàng cùng ngày', unit: 'Cái', defaultWarehouseId: 'wh_chinh' }],
+  partners: [],
+  documents: [
+    {
+      id: 'd_px_early', type: 'PX', docNo: 'PX-20261209-001', docDate: '2026-12-09', status: 'APPROVED',
+      warehouseId: 'wh_chinh', approvedAt: '2026-12-09T08:00:00Z',
+      lines: [{ id: 'l1', productId: 'p_sd', qty: 4, unitPrice: 10000, total: 40000 }],
+    },
+    {
+      id: 'd_pn_later', type: 'PN', docNo: 'PN-20261209-001', docDate: '2026-12-09', status: 'APPROVED',
+      warehouseId: 'wh_chinh', approvedAt: '2026-12-09T09:00:00Z',
+      lines: [{ id: 'l2', productId: 'p_sd', qty: 10, unitPrice: 10000, total: 100000 }],
+    },
+  ],
+});
+const sameDayLedger = KhoEngine.replayLedger(sameDayState);
+assert(!sameDayLedger.negativeViolation, 'Same-day PN must sort before PX even if approvedAt is later');
+assertEq(KhoEngine.getStockInfo(sameDayLedger, 'wh_chinh', 'p_sd').qty, 6, 'Remaining qty = 10 - 4 = 6');
+
+// 16. Test auto-save new Receiver on PX (`materializePXEntities`)
+const pxMat1 = KhoViewDocs.materializePXEntities(sameDayState, {
+  id: 'px_rec_1', type: 'PX', receiverId: '', receiverName: 'Xưởng Cơ Khí',
+});
+assertEq(pxMat1.createdReceivers.length, 1, 'Auto-created new receiver');
+assertEq(sameDayState.partners.length, 1, 'Partner saved to state');
+assertEq(pxMat1.doc.receiverId, sameDayState.partners[0].id, 'PX linked to new receiver');
+assert(pxMat1.doc.receiverName === undefined, 'Cleaned temp receiverName');
+const pxMat2 = KhoViewDocs.materializePXEntities(sameDayState, {
+  id: 'px_rec_2', type: 'PX', receiverId: '', receiverName: 'xưởng cơ khí',
+});
+assertEq(pxMat2.createdReceivers.length, 0, 'Deduped existing receiver case-insensitively');
+assertEq(pxMat2.doc.receiverId, sameDayState.partners[0].id, 'Reused existing receiver');
+
 if (typeof drainMicrotasks === 'function') drainMicrotasks();
 assert(asyncDone, 'XLSX async parse finished');
 print('ALL COMPREHENSIVE TESTS PASSED! (NXT closing value = ' + KhoUtils.formatMoney(nxtAll.totals.closeValue) + ' đ)');

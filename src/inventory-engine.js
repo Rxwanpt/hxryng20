@@ -25,8 +25,8 @@
   /**
    * Sắp xếp các chứng từ Đã duyệt theo trình tự thời gian chuẩn xác:
    * 1. Ngày chứng từ (docDate) tăng dần
-   * 2. Thời điểm duyệt (approvedAt / createdAt) tăng dần
-   * 3. Loại chứng từ (PN -> CK -> PX -> KK) & Số phiếu
+   * 2. Loại chứng từ (DK -> PN -> CK -> PX -> KK) để Đầu kỳ & Nhập cùng ngày luôn có tồn trước Xuất
+   * 3. Thời điểm duyệt (approvedAt / createdAt) tăng dần & Số phiếu
    */
   Engine.sortApprovedDocs = function (documents) {
     return (documents || [])
@@ -37,13 +37,13 @@
         const db = String(b.docDate || '');
         if (da !== db) return da < db ? -1 : 1;
 
-        const aa = String(a.approvedAt || a.createdAt || '');
-        const ab = String(b.approvedAt || b.createdAt || '');
-        if (aa !== ab) return aa < ab ? -1 : 1;
-
         const pa = docTypePriority(a.type);
         const pb = docTypePriority(b.type);
         if (pa !== pb) return pa - pb;
+
+        const aa = String(a.approvedAt || a.createdAt || '');
+        const ab = String(b.approvedAt || b.createdAt || '');
+        if (aa !== ab) return aa < ab ? -1 : 1;
 
         return String(a.docNo || '').localeCompare(String(b.docNo || ''));
       });
