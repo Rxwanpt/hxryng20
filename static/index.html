@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản trị Nhân sự, KPI &amp; Tuyển dụng</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111827'/%3E%3Ctext x='50%25' y='55%25' dominant-baseline='middle' text-anchor='middle' font-family='Arial,sans-serif' font-size='28' font-weight='700' fill='%23FFFFFF'%3EHR%3C/text%3E%3C/svg%3E">
+  <script>
+    if (window.location.protocol === "file:") {
+      window.location.replace("http://127.0.0.1:8090/");
+    }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261216_5" />
+</head>
+<body>
+  <div id="hr-login-screen" class="lock-overlay hidden no-print" role="dialog" aria-modal="true" aria-labelledby="hr-login-title">
+    <div class="lock-card">
+      <div style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:#eef2ff;color:#4f46e5;font-size:11.5px;font-weight:600;margin-bottom:10px;">
+        Quản trị Nhân sự &amp; Tuyển dụng
+      </div>
+      <h2 id="hr-login-title" style="margin:0 0 14px;font-size:20px;font-weight:700;color:#0f172a;">Đăng nhập</h2>
+
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab-btn active" id="auth-tab-login" data-auth-mode="login">Đăng nhập</button>
+        <button type="button" class="auth-tab-btn" id="auth-tab-register" data-auth-mode="register">Đăng ký công ty</button>
+      </div>
+
+      <form id="hr-login-form" style="display:flex;flex-direction:column;gap:12px;">
+        <div id="hr-login-notice" class="hidden" style="padding:10px 12px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;color:#15803d;font-size:12.5px;font-weight:600;line-height:1.45;"></div>
+        <div>
+          <label for="hr-login-user" style="display:block;font-size:12.5px;font-weight:600;color:#334155;margin-bottom:4px;">Tên công ty *</label>
+          <input type="text" id="hr-login-user" autocomplete="username" required placeholder="Nhập tên công ty..." class="text-input" style="width:100%;height:40px;font-size:14px;" />
+        </div>
+        <div>
+          <label for="hr-login-pass" style="display:block;font-size:12.5px;font-weight:600;color:#334155;margin-bottom:4px;">Mật khẩu *</label>
+          <div style="position:relative;">
+            <input type="password" id="hr-login-pass" autocomplete="current-password" required placeholder="Nhập mật khẩu..." class="text-input" style="width:100%;height:40px;font-size:14px;padding-right:56px;" />
+            <button type="button" id="btn-toggle-login-pass" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);border:none;background:transparent;color:#64748b;font-size:12px;font-weight:600;cursor:pointer;padding:4px 6px;">Hiện</button>
+          </div>
+        </div>
+        <div id="hr-login-error" class="hidden" style="font-size:12.5px;color:#b91c1c;font-weight:600;"></div>
+        <button type="submit" id="btn-hr-login" class="btn btn-primary" style="width:100%;height:40px;">Đăng nhập</button>
+        <div style="text-align:center;font-size:12.5px;color:#64748b;">
+          Chưa có tài khoản? <a href="#" id="link-goto-register" style="color:#4f46e5;font-weight:600;text-decoration:none;">Đăng ký ngay</a>
+        </div>
+      </form>
+
+      <form id="hr-register-form" class="hidden" style="display:flex;flex-direction:column;gap:11px;">
+        <div>
+          <label for="hr-reg-user" style="display:block;font-size:12.5px;font-weight:600;color:#334155;margin-bottom:4px;">Tên công ty *</label>
+          <input type="text" id="hr-reg-user" autocomplete="username" required maxlength="100" placeholder="VD: Công ty TNHH Minh Phát" class="text-input" style="width:100%;height:40px;font-size:14px;" />
+        </div>
+        <div>
+          <label for="hr-reg-pass" style="display:block;font-size:12.5px;font-weight:600;color:#334155;margin-bottom:4px;">Mật khẩu *</label>
+          <input type="password" id="hr-reg-pass" autocomplete="new-password" required minlength="6" placeholder="Tối thiểu 6 ký tự..." class="text-input" style="width:100%;height:40px;font-size:14px;" />
+        </div>
+        <div>
+          <label for="hr-reg-pass2" style="display:block;font-size:12.5px;font-weight:600;color:#334155;margin-bottom:4px;">Nhập lại mật khẩu *</label>
+          <input type="password" id="hr-reg-pass2" autocomplete="new-password" required minlength="6" placeholder="Nhập lại mật khẩu để xác nhận..." class="text-input" style="width:100%;height:40px;font-size:14px;" />
+        </div>
+        <div id="hr-reg-error" class="hidden" style="font-size:12.5px;color:#b91c1c;font-weight:600;"></div>
+        <button type="submit" id="btn-hr-register" class="btn btn-primary" style="width:100%;height:40px;">Đăng ký công ty</button>
+        <div style="text-align:center;font-size:12.5px;color:#64748b;">
+          Đã có tài khoản? <a href="#" id="link-goto-login" style="color:#4f46e5;font-weight:600;text-decoration:none;">Đăng nhập</a>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <nav class="nav-menu" id="nav-menu" style="padding-top:12px">
+        <div class="nav-group-label" style="padding-top:4px">Tổng quan</div>
+        <button class="nav-item active" data-tab="dashboard">
+          <span class="nav-icon" data-icon="dashboard"></span>
+          <span>Tổng quan</span>
+        </button>
+
+        <div class="nav-group-label">Nhân sự &amp; Tổ chức</div>
+        <button class="nav-item" data-tab="employees">
+          <span class="nav-icon" data-icon="users"></span>
+          <span>Hồ sơ nhân sự</span>
+        </button>
+        <button class="nav-item" data-tab="recruitment">
+          <span class="nav-icon" data-icon="target"></span>
+          <span>Tuyển dụng</span>
+          <span class="nav-badge info hidden" id="badge-hired-ready">0</span>
+        </button>
+        <button class="nav-item" data-tab="contracts">
+          <span class="nav-icon" data-icon="fileText"></span>
+          <span>Hợp đồng lao động</span>
+          <span class="nav-badge warn hidden" id="badge-contracts">0</span>
+        </button>
+        <button class="nav-item" data-tab="bhxh">
+          <span class="nav-icon" data-icon="shield"></span>
+          <span>Bảo hiểm xã hội</span>
+        </button>
+
+        <div class="nav-group-label">Chấm công &amp; Đơn từ</div>
+        <button class="nav-item" data-tab="attendance">
+          <span class="nav-icon" data-icon="clock"></span>
+          <span>Chấm công</span>
+        </button>
+        <button class="nav-item" data-tab="requests">
+          <span class="nav-icon" data-icon="inbox"></span>
+          <span>Đơn từ nhân sự</span>
+          <span class="nav-badge danger hidden" id="badge-requests">0</span>
+        </button>
+
+        <div class="nav-group-label">KPI &amp; Lương thưởng</div>
+        <button class="nav-item" data-tab="kpi">
+          <span class="nav-icon" data-icon="award"></span>
+          <span>Đánh giá KPI</span>
+        </button>
+        <button class="nav-item" data-tab="payroll">
+          <span class="nav-icon" data-icon="wallet"></span>
+          <span>Tiền lương</span>
+        </button>
+        <button class="nav-item" data-tab="rewards">
+          <span class="nav-icon" data-icon="scale"></span>
+          <span>Khen thưởng – Kỷ luật</span>
+        </button>
+
+        <div class="nav-group-label">Phân tích</div>
+        <button class="nav-item" data-tab="reports">
+          <span class="nav-icon" data-icon="barChart"></span>
+          <span>Báo cáo tổng hợp</span>
+        </button>
+      </nav>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" id="menu-toggle" aria-label="Menu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div>
+            <h1 class="page-title" id="page-title">Tổng quan</h1>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <a href="/tuyen-dung/" target="_blank" class="btn btn-sm">
+            <span>Web Tuyển dụng</span>
+            <span class="btn-icon" data-icon="external"></span>
+          </a>
+          <div class="month-picker-wrap">
+            <label for="global-month">Kỳ</label>
+            <select id="global-month" class="select-input"></select>
+          </div>
+          <button class="btn btn-primary btn-sm" id="btn-quick-request">
+            <span class="btn-icon" data-icon="plus"></span>
+            <span>Tạo đơn từ</span>
+          </button>
+          <div class="account-menu-wrap" id="hr-account-wrap">
+            <button type="button" class="account-pill" id="btn-hr-account" aria-haspopup="true" aria-expanded="false" onclick="toggleHrAccountMenu(event)">
+              <span class="account-avatar" id="hr-account-avatar">A</span>
+              <span class="account-name" id="hr-account-name">admin</span>
+              <svg class="account-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div class="account-dropdown hidden" id="hr-account-dropdown" role="menu">
+              <div class="account-dropdown-head">
+                <span class="account-avatar account-avatar--lg" id="hr-account-avatar-lg">A</span>
+                <div class="account-dropdown-meta">
+                  <div class="account-dropdown-name" id="hr-account-name-full">admin</div>
+                  <div class="account-dropdown-status"><span class="status-dot"></span>Đang hoạt động</div>
+                </div>
+              </div>
+              <div class="account-dropdown-sep"></div>
+              <button type="button" class="account-dropdown-item" role="menuitem" onclick="closeHrAccountMenu();openHrAccountModal('username')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                <span>Đổi tên công ty</span>
+              </button>
+              <button type="button" class="account-dropdown-item" role="menuitem" onclick="closeHrAccountMenu();openHrAccountModal('password')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                <span>Đổi mật khẩu</span>
+              </button>
+              <div class="account-dropdown-sep"></div>
+              <button type="button" class="account-dropdown-item account-dropdown-item--danger" role="menuitem" onclick="closeHrAccountMenu();openHrAccountModal('delete')">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                <span>Xóa tài khoản</span>
+              </button>
+              <button type="button" class="account-dropdown-item" role="menuitem" onclick="closeHrAccountMenu();logoutHrApp()">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                <span>Đăng xuất</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="content-area" id="content-area"></main>
+    </div>
+  </div>
+
+  <div class="modal-backdrop hidden" id="modal-backdrop">
+    <div class="modal-box" id="modal-box">
+      <div class="modal-header">
+        <h3 id="modal-title">Chi tiết</h3>
+        <button class="modal-close" id="modal-close" aria-label="Đóng">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container"></div>
+
+  <script src="/static/app.js?v=20261216_5"></script>
+</body>
+</html>
