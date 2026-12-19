@@ -807,7 +807,7 @@
       const r = map[p.id];
       if (searchNorm) {
         const hay = KhoUtils.normalizeText(
-          `${p.sku} ${p.name} ${p.locationShelf || ''} ${p.locationBox || ''} ${p.locationNote || ''}`
+          `${p.sku} ${p.name} ${p.altName || ''} ${p.locationShelf || ''} ${p.locationBox || ''} ${p.locationNote || ''}`
         );
         if (!hay.includes(searchNorm)) return;
       }

@@ -30,7 +30,7 @@
         !!(doc.supplierName && doc.supplierName.trim() && !doc.supplierId) ||
         !!(doc.receiverName && doc.receiverName.trim() && !doc.receiverId) ||
         (doc.lines || []).some(function (l) {
-          return l.productId || (l.sku && l.sku.trim()) || (l.name && l.name.trim()) || Number(l.unitPrice) > 0;
+          return l.productId || (l.sku && l.sku.trim()) || (l.name && l.name.trim()) || (l.altName && l.altName.trim()) || Number(l.unitPrice) > 0;
         });
       if (!hasData) {
         localStorage.removeItem(TEMP_DRAFT_PREFIX + docType);
@@ -85,7 +85,8 @@
       if (ln.productId) return ln;
       const typedSku = String(ln.sku || '').trim();
       const typedName = String(ln.name || '').trim();
-      if (!typedSku && !typedName) return ln;
+      const typedAltName = String(ln.altName || '').trim();
+      if (!typedSku && !typedName && !typedAltName) return ln;
 
       // Tìm xem mã này đã có trong danh mục (hoặc vừa được tạo ở dòng trên) chưa
       let existing = null;
@@ -100,6 +101,7 @@
         });
       }
       if (existing) {
+        if (typedAltName && !existing.altName) existing.altName = typedAltName;
         return Object.assign({}, ln, { productId: existing.id });
       }
 
@@ -108,7 +110,8 @@
       const newProd = {
         id: KhoUtils.uid('pr'),
         sku: finalSku,
-        name: typedName || finalSku,
+        name: typedName || typedAltName || finalSku,
+        altName: typedAltName,
         unit: String(ln.unit || '').trim() || 'Cái',
         customThreshold: false,
         minStock: defs.minStock,
@@ -127,6 +130,7 @@
         productId: newProd.id,
         sku: newProd.sku,
         name: newProd.name,
+        altName: newProd.altName,
         unit: newProd.unit,
       });
     });
@@ -686,7 +690,7 @@
 
     function createEmptyLine(type, whId, whName) {
       if (type === 'PN') {
-        return { id: KhoUtils.uid('ln'), productId: '', sku: '', name: '', unit: '', qty: 1, unitPrice: 0, total: 0, note: '', warehouseId: whId || defaultWhId, warehouseName: whName || '', locationText: '' };
+        return { id: KhoUtils.uid('ln'), productId: '', sku: '', name: '', altName: '', unit: '', qty: 1, unitPrice: 0, total: 0, note: '', warehouseId: whId || defaultWhId, warehouseName: whName || '', locationText: '' };
       }
       if (type === 'PX') {
         return { id: KhoUtils.uid('ln'), productId: '', qty: 1, unitPrice: 0, manualPrice: false, total: 0, note: '' };
@@ -844,15 +848,16 @@
               <thead>
                 <tr>
                   <th class="tc" style="width:36px">STT</th>
-                  <th style="min-width:120px">Mã hàng</th>
-                  <th style="min-width:155px">Tên hàng</th>
-                  <th class="tc" style="width:82px">ĐVT</th>
-                  <th class="tr" style="width:74px">SL</th>
-                  <th class="tr" style="width:108px">Giá nhập (ĐG)</th>
-                  <th class="tr" style="width:104px">TT (Thành tiền)</th>
-                  <th style="min-width:100px">Ghi chú</th>
-                  <th style="min-width:120px">Kho</th>
-                  <th style="min-width:96px">Vị trí (Kệ/Hộp)</th>
+                  <th style="min-width:115px">Mã hàng</th>
+                  <th style="min-width:140px">Tên kỹ thuật</th>
+                  <th style="min-width:130px">Tên truyền thống</th>
+                  <th class="tc" style="width:78px">ĐVT</th>
+                  <th class="tr" style="width:72px">SL</th>
+                  <th class="tr" style="width:104px">Giá nhập (ĐG)</th>
+                  <th class="tr" style="width:100px">TT (Thành tiền)</th>
+                  <th style="min-width:95px">Ghi chú</th>
+                  <th style="min-width:118px">Kho</th>
+                  <th style="min-width:90px">Vị trí (Kệ/Hộp)</th>
                   ${!isLocked ? '<th class="tc" style="width:36px"></th>' : ''}
                 </tr>
               </thead>
@@ -862,6 +867,7 @@
                   const tt = Math.round((Number(ln.qty) || 0) * (Number(ln.unitPrice) || 0));
                   const skuVal = p ? p.sku : (ln.sku || '');
                   const nameVal = p ? p.name : (ln.name || '');
+                  const altNameVal = p ? (p.altName || '') : (ln.altName || '');
                   const unitVal = p ? p.unit : (ln.unit || '');
                   const locVal = ln.locationText || (p ? KhoUtils.formatLocation(p) : '');
                   return `
@@ -871,7 +877,10 @@
                         <input class="input input-sm mono ln-sku-input" data-idx="${idx}" value="${e(skuVal)}" placeholder="Mã (hoặc bỏ trống)..." ${isLocked ? 'disabled' : ''} />
                       </td>
                       <td>
-                        <input class="input input-sm fw-600 ln-name" data-idx="${idx}" value="${e(nameVal)}" placeholder="Nhập tên mặt hàng..." ${isLocked ? 'disabled' : (p ? 'readonly title="Tên theo danh mục"' : '')} />
+                        <input class="input input-sm fw-600 ln-name" data-idx="${idx}" value="${e(nameVal)}" placeholder="Tên kỹ thuật..." ${isLocked ? 'disabled' : (p ? 'readonly title="Tên theo danh mục"' : '')} />
+                      </td>
+                      <td>
+                        <input class="input input-sm ln-altname" data-idx="${idx}" value="${e(altNameVal)}" placeholder="Tên gọi khác..." ${isLocked ? 'disabled' : (p ? 'readonly title="Tên truyền thống theo danh mục"' : '')} />
                       </td>
                       <td>
                         <input class="input input-sm tc ln-unit" data-idx="${idx}" value="${e(unitVal)}" placeholder="ĐVT..." autocomplete="off" ${isLocked ? 'disabled' : (p ? 'readonly title="ĐVT theo danh mục"' : '')} />
@@ -908,12 +917,13 @@
               <thead>
                 <tr>
                   <th class="tc" style="width:42px">STT</th>
-                  <th style="min-width:175px">Mã hàng</th>
-                  <th style="min-width:210px">Tên hàng</th>
+                  <th style="min-width:160px">Mã hàng</th>
+                  <th style="min-width:170px">Tên kỹ thuật</th>
+                  <th style="min-width:140px">Tên truyền thống</th>
                   <th class="tc" style="width:74px">ĐVT</th>
-                  <th class="tr" style="width:125px">SL</th>
-                  <th class="tr" style="width:170px">Giá xuất (ĐG)</th>
-                  <th class="tr" style="width:135px">TT (Thành tiền)</th>
+                  <th class="tr" style="width:115px">SL</th>
+                  <th class="tr" style="width:160px">Giá xuất (ĐG)</th>
+                  <th class="tr" style="width:130px">TT (Thành tiền)</th>
                   ${!isLocked ? '<th class="tc" style="width:42px"></th>' : ''}
                 </tr>
               </thead>
@@ -933,6 +943,9 @@
                       </td>
                       <td>
                         <div class="fw-600">${e(p ? p.name : '— Chọn mã hàng —')}</div>
+                      </td>
+                      <td>
+                        <div>${p && p.altName ? e(p.altName) : '<span class="muted">—</span>'}</div>
                       </td>
                       <td class="tc">${e(p ? p.unit : '—')}</td>
                       <td>
@@ -989,7 +1002,10 @@
                         <input class="input input-sm mono ln-sku-input" data-idx="${idx}" value="${e(p ? p.sku : '')}" placeholder="Gõ mã/tên hàng..." ${isLocked ? 'disabled' : ''} />
                         ${p ? `<div style="font-size:11px;margin-top:2px;color:#0369a1">Tồn kho xuất: <strong>${KhoUtils.formatQty(stockInfo.qty)}</strong></div>` : ''}
                       </td>
-                      <td><div class="fw-600">${e(p ? p.name : '— Chọn mã hàng —')}</div></td>
+                      <td>
+                        <div class="fw-600">${e(p ? p.name : '— Chọn mã hàng —')}</div>
+                        ${p && p.altName ? `<div class="muted" style="font-size:11.5px">${e(p.altName)}</div>` : ''}
+                      </td>
                       <td class="tc">${e(p ? p.unit : '—')}</td>
                       <td>
                         <input class="input input-sm num ln-qty ${overStock ? 'input-error' : ''}" type="number" min="0" step="any" data-idx="${idx}" value="${ln.qty}" ${isLocked ? 'disabled' : ''} />
@@ -1039,7 +1055,10 @@
                     <td>
                       <input class="input input-sm mono ln-sku-input" data-idx="${idx}" value="${e(p ? p.sku : '')}" placeholder="Gõ mã/tên hàng..." ${isLocked ? 'disabled' : ''} />
                     </td>
-                    <td><div class="fw-600">${e(p ? p.name : '— Chọn mã hàng —')}</div></td>
+                    <td>
+                      <div class="fw-600">${e(p ? p.name : '— Chọn mã hàng —')}</div>
+                      ${p && p.altName ? `<div class="muted" style="font-size:11.5px">${e(p.altName)}</div>` : ''}
+                    </td>
                     <td class="tc">${e(p ? p.unit : '—')}</td>
                     <td class="tr fw-600">${KhoUtils.formatQty(ln.systemQty)}</td>
                     <td>
@@ -1281,6 +1300,7 @@
         ln.productId = chosen.id;
         ln.sku = chosen.sku;
         ln.name = chosen.name;
+        ln.altName = chosen.altName || '';
         ln.unit = chosen.unit;
         if (docType === 'PN') {
           if (doc.warehouseName && !doc.warehouseId) {
@@ -1367,10 +1387,12 @@
                 const row = holder.querySelector(`tr[data-line-idx="${idx}"]`);
                 if (row) {
                   const nameEl = row.querySelector('.ln-name');
+                  const altEl = row.querySelector('.ln-altname');
                   const unitEl = row.querySelector('.ln-unit');
                   const priceEl = row.querySelector('.ln-price');
                   const locEl = row.querySelector('.ln-loc');
                   if (nameEl) { nameEl.value = matched.name; nameEl.readOnly = true; }
+                  if (altEl) { altEl.value = matched.altName || ''; altEl.readOnly = true; }
                   if (unitEl) { unitEl.value = matched.unit; unitEl.readOnly = true; }
                   if (priceEl) priceEl.value = ln.unitPrice;
                   if (locEl && !locEl.value) locEl.value = ln.locationText === '—' ? '' : ln.locationText;
@@ -1384,8 +1406,10 @@
                   const row = holder.querySelector(`tr[data-line-idx="${idx}"]`);
                   if (row) {
                     const nameEl = row.querySelector('.ln-name');
+                    const altEl = row.querySelector('.ln-altname');
                     const unitEl = row.querySelector('.ln-unit');
                     if (nameEl) { nameEl.readOnly = false; nameEl.value = ''; ln.name = ''; }
+                    if (altEl) { altEl.readOnly = false; altEl.value = ''; ln.altName = ''; }
                     if (unitEl) { unitEl.readOnly = false; unitEl.value = ''; ln.unit = ''; }
                   }
                 }
@@ -1394,7 +1418,7 @@
               persistTemp();
             });
           } else {
-            // PX / CK / KK: nếu gõ khớp chính xác mã hoặc tên hàng thì tự chọn, nếu sửa sang chữ khác thì xóa liên kết cũ
+            // PX / CK / KK: nếu gõ khớp chính xác mã, tên kỹ thuật hoặc tên truyền thống thì tự chọn
             inp.addEventListener('input', function () {
               const ln = doc.lines[idx];
               const val = inp.value.trim();
@@ -1402,7 +1426,8 @@
               const matched = val
                 ? (state.products || []).find(function (p) {
                     return String(p.sku || '').trim().toUpperCase() === val.toUpperCase() ||
-                      KhoUtils.normalizeText(p.name) === norm;
+                      KhoUtils.normalizeText(p.name) === norm ||
+                      (p.altName && KhoUtils.normalizeText(p.altName) === norm);
                   })
                 : null;
               if (matched && ln.productId !== matched.id) {
@@ -1420,6 +1445,14 @@
           const idx = parseInt(inp.getAttribute('data-idx'), 10);
           inp.oninput = function () {
             doc.lines[idx].name = inp.value;
+            persistTemp();
+          };
+        });
+
+        holder.querySelectorAll('.ln-altname').forEach(function (inp) {
+          const idx = parseInt(inp.getAttribute('data-idx'), 10);
+          inp.oninput = function () {
+            doc.lines[idx].altName = inp.value;
             persistTemp();
           };
         });
@@ -1709,7 +1742,7 @@
           for (let i = 0; i < doc.lines.length; i++) {
             const ln = doc.lines[i];
             const hasSku = !!(ln.sku && ln.sku.trim());
-            const hasName = !!(ln.name && ln.name.trim());
+            const hasName = !!(ln.name && ln.name.trim()) || !!(ln.altName && ln.altName.trim());
             if (!ln.productId && !hasSku && !hasName) continue;
             if (!ln.productId && hasSku && !hasName) {
               KhoUI.toast(`Dòng ${i + 1}: Vui lòng nhập Tên hàng cho mã mới "${ln.sku}".`, 'warning');

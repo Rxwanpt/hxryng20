@@ -58,7 +58,7 @@
       if (uiState.whFilter !== 'ALL' && p.defaultWarehouseId !== uiState.whFilter) return false;
       if (searchNorm) {
         const hay = KhoUtils.normalizeText(
-          `${p.sku} ${p.name} ${p.unit} ${p.locationShelf || ''} ${p.locationBox || ''} ${p.locationNote || ''}`
+          `${p.sku} ${p.name} ${p.altName || ''} ${p.unit} ${p.locationShelf || ''} ${p.locationBox || ''} ${p.locationNote || ''}`
         );
         if (!hay.includes(searchNorm)) return false;
       }
@@ -100,7 +100,8 @@
                 <tr>
                   <th class="tc" style="width:42px">STT</th>
                   <th>Mã hàng</th>
-                  <th>Tên hàng</th>
+                  <th style="min-width:140px">Tên kỹ thuật</th>
+                  <th style="min-width:130px">Tên truyền thống</th>
                   <th class="tc">ĐVT</th>
                   <th>Kho mặc định</th>
                   <th>Vị trí (Kệ - Hộp)</th>
@@ -112,7 +113,7 @@
               </thead>
               <tbody>
                 ${filtered.length === 0 ? `
-                  <tr><td colspan="10" class="tc muted" style="padding:22px">Chưa có mặt hàng phù hợp.</td></tr>
+                  <tr><td colspan="11" class="tc muted" style="padding:22px">Chưa có mặt hàng phù hợp.</td></tr>
                 ` : prodPg.items.map(function (p, idx) {
                   const wh = warehousesById[p.defaultWarehouseId];
                   const stock = KhoEngine.getStockInfo(ledger, 'ALL', p.id);
@@ -122,6 +123,7 @@
                       <td class="tc muted">${prodPg.startIdx + idx + 1}</td>
                       <td><button class="sku-link" data-stockcard="${e(p.id)}">${e(p.sku)}</button></td>
                       <td class="fw-600" title="${e(p.note || '')}">${e(p.name)}</td>
+                      <td>${p.altName ? e(p.altName) : '<span class="muted">—</span>'}</td>
                       <td class="tc">${e(p.unit)}</td>
                       <td>${e(wh ? wh.name : '—')}</td>
                       <td title="${e(p.locationNote || '')}">${e(KhoUtils.formatLocation(p))}</td>
@@ -218,6 +220,7 @@
     const p = existing || {
       sku: '',
       name: '',
+      altName: '',
       unit: '',
       customThreshold: false,
       minStock: globalDefs.minStock,
@@ -245,8 +248,12 @@
             <input class="input mono" id="pf-sku" value="${e(p.sku)}" placeholder="VT-LOC-09" required />
           </div>
           <div class="field">
-            <label class="field-label">Tên hàng *</label>
-            <input class="input" id="pf-name" value="${e(p.name)}" required />
+            <label class="field-label">Tên kỹ thuật *</label>
+            <input class="input" id="pf-name" value="${e(p.name)}" placeholder="VD: Lọc nhiên liệu tinh DL08K" required />
+          </div>
+          <div class="field" style="grid-column:1 / -1">
+            <label class="field-label">Tên truyền thống (tùy chọn)</label>
+            <input class="input" id="pf-altname" value="${e(p.altName || '')}" placeholder="VD: Lọc dầu tinh / tên gọi quen thuộc..." />
           </div>
           <div class="field">
             <label class="field-label">ĐVT *</label>
@@ -349,6 +356,8 @@
         footer.querySelector('#pf-save').onclick = function () {
           const sku = body.querySelector('#pf-sku').value.trim();
           const name = body.querySelector('#pf-name').value.trim();
+          const altNameEl = body.querySelector('#pf-altname');
+          const altName = altNameEl ? altNameEl.value.trim() : '';
           const unit = body.querySelector('#pf-unit').value.trim() || 'Cái';
           const whId = body.querySelector('#pf-wh').value;
           const refPrice = Math.max(0, Math.round(Number(body.querySelector('#pf-price').value) || 0));
@@ -378,6 +387,7 @@
             id: isEdit ? existing.id : KhoUtils.uid('pr'),
             sku: sku,
             name: name,
+            altName: altName,
             unit: unit,
             customThreshold: customThreshold,
             minStock: minStock,
@@ -470,7 +480,8 @@
                     <tr>
                       <th>Dòng</th>
                       <th>Mã hàng</th>
-                      <th>Tên hàng</th>
+                      <th>Tên kỹ thuật</th>
+                      <th>Tên truyền thống</th>
                       <th>ĐVT</th>
                       <th>Kho mặc định</th>
                       <th>Vị trí</th>
@@ -492,6 +503,7 @@
                           <td class="tc">${r.rowNum}</td>
                           <td class="mono fw-700">${e(r.sku)}</td>
                           <td>${e(r.name)}</td>
+                          <td>${r.altName ? e(r.altName) : '<span class="muted">—</span>'}</td>
                           <td class="tc">${e(r.unit)}</td>
                           <td>${e(r.warehouseName)}</td>
                           <td>${e([r.locationShelf, r.locationBox].filter(Boolean).join(' - ') || '—')}</td>
@@ -528,6 +540,7 @@
                     if (p.id !== r.existingId) return p;
                     return Object.assign({}, p, {
                       name: r.name,
+                      altName: r.hasAltNameCol ? (r.altName || '') : (p.altName || ''),
                       unit: r.unit,
                       minStock: r.minStock,
                       warningStock: r.warningStock,
@@ -547,6 +560,7 @@
                   id: productId,
                   sku: r.sku,
                   name: r.name,
+                  altName: r.altName || '',
                   unit: r.unit,
                   minStock: r.minStock,
                   warningStock: r.warningStock,
@@ -1282,7 +1296,7 @@
       const q = entry ? (Number(entry.qty) || 0) : 0;
       if (obState.onlyNonZero && q <= 0) return false;
       if (searchNorm) {
-        const hay = KhoUtils.normalizeText(`${p.sku} ${p.name} ${p.unit} ${p.locationShelf || ''} ${p.locationBox || ''}`);
+        const hay = KhoUtils.normalizeText(`${p.sku} ${p.name} ${p.altName || ''} ${p.unit} ${p.locationShelf || ''} ${p.locationBox || ''}`);
         if (!hay.includes(searchNorm)) return false;
       }
       return true;
@@ -1354,7 +1368,8 @@
                 <tr>
                   <th class="tc" style="width:42px">STT</th>
                   <th style="width:115px">Mã hàng</th>
-                  <th>Tên hàng</th>
+                  <th style="min-width:130px">Tên kỹ thuật</th>
+                  <th style="min-width:120px">Tên truyền thống</th>
                   <th class="tc" style="width:68px">ĐVT</th>
                   <th class="tr" style="width:125px">SL đầu kỳ</th>
                   <th class="tr" style="width:145px">Đơn giá đầu kỳ</th>
@@ -1364,9 +1379,9 @@
               </thead>
               <tbody>
                 ${products.length === 0 ? `
-                  <tr><td colspan="8" class="tc muted" style="padding:26px">Chưa có mặt hàng nào. Bấm <strong>+ Thêm mặt hàng</strong> ở trên để tạo hàng hóa trước.</td></tr>
+                  <tr><td colspan="9" class="tc muted" style="padding:26px">Chưa có mặt hàng nào. Bấm <strong>+ Thêm mặt hàng</strong> ở trên để tạo hàng hóa trước.</td></tr>
                 ` : filtered.length === 0 ? `
-                  <tr><td colspan="8" class="tc muted" style="padding:22px">Không có mặt hàng nào khớp bộ lọc.</td></tr>
+                  <tr><td colspan="9" class="tc muted" style="padding:22px">Không có mặt hàng nào khớp bộ lọc.</td></tr>
                 ` : pg.items.map(function (p, idx) {
                   const d = curDraft.lines[p.id];
                   const qtyVal = d && d.qty > 0 ? d.qty : '';
@@ -1378,6 +1393,7 @@
                       <td class="tc muted">${pg.startIdx + idx + 1}</td>
                       <td><button class="sku-link" data-ob-stock="${e(p.id)}">${e(p.sku)}</button></td>
                       <td class="fw-600">${e(p.name)}</td>
+                      <td>${p.altName ? e(p.altName) : '<span class="muted">—</span>'}</td>
                       <td class="tc">${e(p.unit)}</td>
                       <td>
                         <input class="input input-sm num ob-qty" type="number" min="0" step="any"

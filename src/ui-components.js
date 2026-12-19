@@ -218,7 +218,7 @@
       filtered = (showAllOnExact && isExactSku) || !q
         ? baseList.slice(0, 40)
         : baseList.filter(function (p) {
-            const hay = KhoUtils.normalizeText(`${p.sku} ${p.name} ${p.locationShelf || ''} ${p.locationBox || ''}`);
+            const hay = KhoUtils.normalizeText(`${p.sku} ${p.name} ${p.altName || ''} ${p.locationShelf || ''} ${p.locationBox || ''}`);
             return hay.includes(q);
           }).slice(0, 40);
 
@@ -237,8 +237,9 @@
           <div class="sku-option ${i === hiIdx ? 'highlighted' : ''}" data-idx="${i}">
             <div class="sku-option-top">
               <span>${e(p.sku)} — ${e(p.name)}</span>
-              <span class="badge badge-neutral">${e(p.unit)}</span>
+              ${p.unit ? `<span class="badge badge-neutral">${e(p.unit)}</span>` : ''}
             </div>
+            ${p.altName ? `<div style="font-size:11.5px;color:#475569">Tên truyền thống: ${e(p.altName)}</div>` : ''}
             <div class="sku-option-sub">
               <span>Vị trí: ${e(KhoUtils.formatLocation(p))}</span>
               <span>${e(extra)}</span>

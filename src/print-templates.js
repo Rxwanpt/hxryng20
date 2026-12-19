@@ -59,7 +59,7 @@
           <tr>
             <td class="tc">${idx + 1}</td>
             <td><strong>${e(p.sku || ln.sku || '')}</strong></td>
-            <td>${e(p.name || ln.name || '')}</td>
+            <td>${e(p.name || ln.name || '')}${(p.altName || ln.altName) ? `<div style="font-size:10.5px;color:#444">(${e(p.altName || ln.altName)})</div>` : ''}</td>
             <td class="tc">${e(p.unit || ln.unit || '')}</td>
             <td class="tr">${KhoUtils.formatQty(ln.qty)}</td>
             <td class="tr">${KhoUtils.formatMoney(ln.unitPrice)}</td>
@@ -117,7 +117,7 @@
           <tr>
             <td class="tc">${idx + 1}</td>
             <td><strong>${e(p.sku || '')}</strong></td>
-            <td>${e(p.name || '')}</td>
+            <td>${e(p.name || '')}${p.altName ? `<div style="font-size:10.5px;color:#444">(${e(p.altName)})</div>` : ''}</td>
             <td class="tc">${e(p.unit || '')}</td>
             <td class="tr">${KhoUtils.formatQty(ln.qty)}</td>
             <td class="tr">${KhoUtils.formatMoney(ln.unitPrice)}</td>
@@ -167,7 +167,7 @@
           <tr>
             <td class="tc">${idx + 1}</td>
             <td><strong>${e(p.sku || '')}</strong></td>
-            <td>${e(p.name || '')}</td>
+            <td>${e(p.name || '')}${p.altName ? `<div style="font-size:10.5px;color:#444">(${e(p.altName)})</div>` : ''}</td>
             <td class="tc">${e(p.unit || '')}</td>
             <td class="tr">${KhoUtils.formatQty(ln.qty)}</td>
             <td class="tr">${KhoUtils.formatMoney(ln.unitPrice)}</td>
@@ -221,7 +221,7 @@
           <tr>
             <td class="tc">${idx + 1}</td>
             <td><strong>${e(p.sku || '')}</strong></td>
-            <td>${e(p.name || '')}</td>
+            <td>${e(p.name || '')}${p.altName ? `<div style="font-size:10.5px;color:#444">(${e(p.altName)})</div>` : ''}</td>
             <td class="tc">${e(p.unit || '')}</td>
             <td class="tr">${KhoUtils.formatQty(ln.systemQty)}</td>
             <td class="tr">${KhoUtils.formatQty(ln.actualQty)}</td>

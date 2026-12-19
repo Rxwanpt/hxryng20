@@ -351,7 +351,7 @@
     const m = meta || {};
     const rows = report.rows || [];
     const totals = report.totals || {};
-    const colsWidth = [7, 16, 36, 10, 12, 15, 12, 15, 12, 15, 12, 15, 20];
+    const colsWidth = [7, 16, 32, 26, 10, 12, 15, 12, 15, 12, 15, 12, 15, 20];
 
     const colDefs = colsWidth.map(function (w, i) {
       return `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`;
@@ -377,30 +377,31 @@
     const h1Cells = [
       cellXML('A5', 'STT', 3),
       cellXML('B5', 'Mã hàng', 3),
-      cellXML('C5', 'Tên hàng', 3),
-      cellXML('D5', 'ĐVT', 3),
-      cellXML('E5', 'Tồn đầu', 3),
-      cellXML('F5', '', 3),
-      cellXML('G5', 'Nhập', 3),
-      cellXML('H5', '', 3),
-      cellXML('I5', 'Xuất', 3),
-      cellXML('J5', '', 3),
-      cellXML('K5', 'Tồn cuối', 3),
-      cellXML('L5', '', 3),
+      cellXML('C5', 'Tên kỹ thuật', 3),
+      cellXML('D5', 'Tên truyền thống', 3),
+      cellXML('E5', 'ĐVT', 3),
+      cellXML('F5', 'Tồn đầu', 3),
+      cellXML('G5', '', 3),
+      cellXML('H5', 'Nhập', 3),
+      cellXML('I5', '', 3),
+      cellXML('J5', 'Xuất', 3),
+      cellXML('K5', '', 3),
+      cellXML('L5', 'Tồn cuối', 3),
       cellXML('M5', '', 3),
+      cellXML('N5', '', 3),
     ];
     rowXmlList.push(`<row r="5" ht="24" customHeight="1">${h1Cells.join('')}</row>`);
 
     // Row 6: Header Tier 2
     const h2Labels = [
-      '', '', '', '',
+      '', '', '', '', '',
       'SL', 'Đơn giá',
       'SL', 'Đơn giá',
       'SL', 'ĐG',
       'SL', 'ĐG', 'Thành tiền tồn cuối',
     ];
     const h2Cells = h2Labels.map(function (lbl, idx) {
-      return cellXML(colIndexToLetter(idx) + '6', lbl, idx < 4 ? 3 : 4);
+      return cellXML(colIndexToLetter(idx) + '6', lbl, idx < 5 ? 3 : 4);
     });
     rowXmlList.push(`<row r="6" ht="24" customHeight="1">${h2Cells.join('')}</row>`);
 
@@ -413,16 +414,17 @@
         cellXML('A' + rn, i + 1, 6),
         cellXML('B' + rn, r.product.sku, 5),
         cellXML('C' + rn, r.product.name, 5),
-        cellXML('D' + rn, r.product.unit, 6),
-        cellXML('E' + rn, r.openQty, 7),
-        cellXML('F' + rn, r.openPrice, 8),
-        cellXML('G' + rn, r.inQty, 7),
-        cellXML('H' + rn, r.inPrice, 8),
-        cellXML('I' + rn, r.outQty, 7),
-        cellXML('J' + rn, r.outPrice, 8),
-        cellXML('K' + rn, r.closeQty, 7, `E${rn}+G${rn}-I${rn}`),
-        cellXML('L' + rn, r.closePrice, 8),
-        cellXML('M' + rn, r.closeValue, 12),
+        cellXML('D' + rn, r.product.altName || '', 5),
+        cellXML('E' + rn, r.product.unit, 6),
+        cellXML('F' + rn, r.openQty, 7),
+        cellXML('G' + rn, r.openPrice, 8),
+        cellXML('H' + rn, r.inQty, 7),
+        cellXML('I' + rn, r.inPrice, 8),
+        cellXML('J' + rn, r.outQty, 7),
+        cellXML('K' + rn, r.outPrice, 8),
+        cellXML('L' + rn, r.closeQty, 7, `F${rn}+H${rn}-J${rn}`),
+        cellXML('M' + rn, r.closePrice, 8),
+        cellXML('N' + rn, r.closeValue, 12),
       ];
       rowXmlList.push(`<row r="${rn}" ht="21" customHeight="1">${c.join('')}</row>`);
     }
@@ -433,50 +435,29 @@
     const sumFormula = function (col) {
       return rows.length > 0 ? `SUM(${col}${startDataRow}:${col}${endDataRow})` : undefined;
     };
-    const totCells = [
-      cellXML('A' + totRn, '', 9),
-      cellXML('B' + totRn, 'TỔNG CỘNG', 9),
-      cellXML('C' + totRn, `${rows.length} mặt hàng`, 9),
-      cellXML('D' + totRn, '', 9),
-      cellXML('E' + totRn, totals.openQty || 0, 10, sumFormula('E')),
-      cellXML('F' + totRn, '—', 9),
-      cellXML('G' + totRn, totals.inQty || 0, 10, sumFormula('G')),
-      cellXML('H' + totRn, '—', 9),
-      cellXML('I' + totRn, totals.outQty || 0, 10, sumFormula('I')),
-      cellXML('J' + totRn, '—', 9),
-      cellXML('K' + totRn, totals.closeQty || 0, 10, sumFormula('K')),
-      cellXML('L' + totRn, '—', 9),
-      cellXML('M' + totRn, totals.closeValue || 0, 11, sumFormula('M')),
-    ];
-    rowXmlList.push(`<row r="${totRn}" ht="24" customHeight="1">${totCells.join('')}</row>`);
-
-    const merges = [
-      'A1:M1', 'A2:M2', 'A3:M3',
-      'A5:A6', 'B5:B6', 'C5:C6', 'D5:D6',
-      'E5:F5', 'G5:H5', 'I5:J5', 'K5:M5',
-      `A${totRn}:B${totRn}`,
-    ];
-    // Fix: A..B merge for Total label => keep A empty and put TỔNG CỘNG in A if merged A:B!
-    // Wait: in Excel, merged range displays top-left cell! Let's merge B:C or put TỔNG CỘNG in A!
-    // Let's check: putting TỔNG CỘNG in A and merging A..D for total label is super clean!
-    rowXmlList.pop();
     const cleanTotCells = [
       cellXML('A' + totRn, `TỔNG CỘNG (${rows.length} mã hàng)`, 9),
       cellXML('B' + totRn, '', 9),
       cellXML('C' + totRn, '', 9),
       cellXML('D' + totRn, '', 9),
-      cellXML('E' + totRn, totals.openQty || 0, 10, sumFormula('E')),
-      cellXML('F' + totRn, '—', 9),
-      cellXML('G' + totRn, totals.inQty || 0, 10, sumFormula('G')),
-      cellXML('H' + totRn, '—', 9),
-      cellXML('I' + totRn, totals.outQty || 0, 10, sumFormula('I')),
-      cellXML('J' + totRn, '—', 9),
-      cellXML('K' + totRn, totals.closeQty || 0, 10, sumFormula('K')),
-      cellXML('L' + totRn, '—', 9),
-      cellXML('M' + totRn, totals.closeValue || 0, 11, sumFormula('M')),
+      cellXML('E' + totRn, '', 9),
+      cellXML('F' + totRn, totals.openQty || 0, 10, sumFormula('F')),
+      cellXML('G' + totRn, '—', 9),
+      cellXML('H' + totRn, totals.inQty || 0, 10, sumFormula('H')),
+      cellXML('I' + totRn, '—', 9),
+      cellXML('J' + totRn, totals.outQty || 0, 10, sumFormula('J')),
+      cellXML('K' + totRn, '—', 9),
+      cellXML('L' + totRn, totals.closeQty || 0, 10, sumFormula('L')),
+      cellXML('M' + totRn, '—', 9),
+      cellXML('N' + totRn, totals.closeValue || 0, 11, sumFormula('N')),
     ];
     rowXmlList.push(`<row r="${totRn}" ht="24" customHeight="1">${cleanTotCells.join('')}</row>`);
-    merges[merges.length - 1] = `A${totRn}:D${totRn}`;
+    const merges = [
+      'A1:N1', 'A2:N2', 'A3:N3',
+      'A5:A6', 'B5:B6', 'C5:C6', 'D5:D6', 'E5:E6',
+      'F5:G5', 'H5:I5', 'J5:K5', 'L5:N5',
+      `A${totRn}:E${totRn}`,
+    ];
 
     const mergeXml = merges.map(function (ref) { return `<mergeCell ref="${ref}"/>`; }).join('');
 
@@ -510,7 +491,8 @@
     const firstWhCode = (warehouses && warehouses[0] && warehouses[0].code) || 'KHO-TONG';
     const headers = [
       'Mã hàng',
-      'Tên hàng',
+      'Tên kỹ thuật',
+      'Tên truyền thống',
       'ĐVT',
       'Mức tồn tối thiểu',
       'Kho mặc định',
@@ -522,10 +504,10 @@
       'Đơn giá tồn đầu kỳ',
     ];
     const sampleRows = [
-      ['VT-BULONG-09', 'Bu lông inox M10x40 (Hộp 100 con)', 'Hộp', 3, firstWhCode, 'Kệ A2', 'Hộp 08', 'Tầng 1', 85000, 12, 85000],
-      ['VT-BOMB-10', 'Phớt bơm nước công nghiệp 35mm', 'Bộ', 3, firstWhCode, 'Kệ B1', 'Ngăn 03', '', 210000, 3, 210000],
+      ['P3175000030', 'Lọc nhiên liệu tinh DL08K', 'Lọc dầu tinh', 'Cái', 3, firstWhCode, 'E2', '', '', 185000, 10, 185000],
+      ['VT-BOMB-10', 'Phớt bơm nước công nghiệp 35mm', 'Phớt bơm', 'Bộ', 3, firstWhCode, 'B1', 'Ngăn 03', '', 210000, 3, 210000],
     ];
-    const widths = [16, 36, 10, 18, 16, 12, 12, 24, 18, 15, 18];
+    const widths = [16, 34, 24, 10, 18, 16, 12, 12, 24, 18, 15, 18];
     const colDefs = widths.map(function (w, i) {
       return `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`;
     }).join('');
@@ -539,7 +521,7 @@
       const rn = rIdx + 2;
       const cells = arr.map(function (val, cIdx) {
         const isNum = typeof val === 'number';
-        const style = isNum ? (cIdx === 3 || cIdx === 9 ? 7 : 8) : 5;
+        const style = isNum ? (cIdx === 4 || cIdx === 10 ? 7 : 8) : 5;
         return cellXML(colIndexToLetter(cIdx) + rn, val, style);
       }).join('');
       rowXmls.push(`<row r="${rn}" ht="21" customHeight="1">${cells}</row>`);
@@ -790,7 +772,13 @@
     }
 
     const idxSku = findCol(['ma hang', 'sku', 'mahang', 'ma vat tu', 'ma sp']);
-    const idxName = findCol(['ten hang', 'ten vat tu', 'ten sp', 'ten']);
+    const idxAltName = findCol(['truyen thong', 'thuong goi', 'ten goi khac', 'ten goi', 'ten phu', 'ten cu']);
+    let idxName = findCol(['ten ky thuat', 'ten hang', 'ten vat tu', 'ten sp']);
+    if (idxName === -1) {
+      for (let i = 0; i < headers.length; i++) {
+        if (i !== idxAltName && headers[i].includes('ten')) { idxName = i; break; }
+      }
+    }
     const idxUnit = findCol(['dvt', 'don vi tinh', 'don vi']);
     const idxMin = findCol(['toi thieu', 'min', 'muc ton']);
     const idxWh = findCol(['kho mac dinh', 'kho']);
@@ -824,7 +812,8 @@
       const row = rawRows[r];
       const sku = String(row[idxSku] || '').trim();
       const name = String(row[idxName] || '').trim();
-      if (!sku && !name) continue;
+      const altName = idxAltName >= 0 ? String(row[idxAltName] || '').trim() : '';
+      if (!sku && !name && !altName) continue;
 
       const skuKey = sku.toUpperCase();
       const unit = idxUnit >= 0 && row[idxUnit] ? String(row[idxUnit]).trim() : 'Cái';
@@ -849,7 +838,7 @@
 
       const errors = [];
       if (!sku) errors.push('Thiếu Mã hàng');
-      if (!name) errors.push('Thiếu Tên hàng');
+      if (!name && !altName) errors.push('Thiếu Tên hàng');
       if (skuKey && seenInFile[skuKey]) errors.push('Trùng Mã hàng trong file');
       if (skuKey) seenInFile[skuKey] = true;
 
@@ -857,7 +846,9 @@
       parsed.push({
         rowNum: r + 1,
         sku: sku,
-        name: name,
+        name: name || altName,
+        altName: altName,
+        hasAltNameCol: idxAltName >= 0,
         unit: unit,
         minStock: th.minStock,
         warningStock: th.warningStock,

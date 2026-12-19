@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS products (
     sort_order INTEGER NOT NULL DEFAULT 0,
     sku TEXT NOT NULL,
     name TEXT NOT NULL,
+    alt_name TEXT NOT NULL DEFAULT '',
     unit TEXT NOT NULL DEFAULT 'Cái',
     custom_threshold INTEGER NOT NULL DEFAULT 0,
     min_stock REAL NOT NULL DEFAULT 3,
@@ -104,6 +105,7 @@ CREATE TABLE IF NOT EXISTS document_lines (
     product_id TEXT NOT NULL DEFAULT '',
     sku TEXT NOT NULL DEFAULT '',
     name TEXT NOT NULL DEFAULT '',
+    alt_name TEXT NOT NULL DEFAULT '',
     unit TEXT NOT NULL DEFAULT '',
     qty REAL NOT NULL DEFAULT 0,
     unit_price REAL NOT NULL DEFAULT 0,
@@ -183,12 +185,20 @@ def run_batch(conn: Any, statements: Sequence[tuple[str, Sequence[Any]]]) -> lis
     return [conn.execute(sql, tuple(params)) for sql, params in statements]
 
 
+def ensure_column(conn: Any, table: str, column: str, col_def: str) -> None:
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}")
+
+
 def init_db(db_path: Path | None = None) -> None:
     is_remote = use_turso(db_path)
     with get_conn(db_path) as conn:
         if not is_remote:
             conn.execute("PRAGMA journal_mode = WAL;")
         conn.executescript(SCHEMA_SQL)
+        ensure_column(conn, "products", "alt_name", "TEXT NOT NULL DEFAULT ''")
+        ensure_column(conn, "document_lines", "alt_name", "TEXT NOT NULL DEFAULT ''")
         run_batch(
             conn,
             [
@@ -269,6 +279,7 @@ def read_state(db_path: Path | None = None) -> dict[str, Any]:
                 "id": r["id"],
                 "sku": r["sku"],
                 "name": r["name"],
+                "altName": r["alt_name"] if "alt_name" in r.keys() else "",
                 "unit": r["unit"],
                 "customThreshold": bool(r["custom_threshold"]),
                 "minStock": r["min_stock"],
@@ -303,6 +314,7 @@ def read_state(db_path: Path | None = None) -> dict[str, Any]:
                 "productId": lr["product_id"],
                 "sku": lr["sku"],
                 "name": lr["name"],
+                "altName": lr["alt_name"] if "alt_name" in lr.keys() else "",
                 "unit": lr["unit"],
                 "qty": lr["qty"],
                 "unitPrice": lr["unit_price"],
@@ -421,18 +433,19 @@ def write_state(payload: dict[str, Any], db_path: Path | None = None) -> str:
         stmts.append((
             """
             INSERT INTO products (
-                id, sort_order, sku, name, unit, custom_threshold,
+                id, sort_order, sku, name, alt_name, unit, custom_threshold,
                 min_stock, warning_stock, critical_stock,
                 default_warehouse_id, location_shelf, location_box, location_note,
                 ref_import_price, note
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 str(p.get("id") or ""),
                 idx,
                 str(p.get("sku") or ""),
                 str(p.get("name") or ""),
-                str(p.get("unit") or "Cái"),
+                str(p.get("altName") or ""),
+                str(p.get("unit") or ""),
                 1 if p.get("customThreshold") else 0,
                 float(p.get("minStock") if p.get("minStock") is not None else 3),
                 float(p.get("warningStock") if p.get("warningStock") is not None else 2),
@@ -504,11 +517,11 @@ def write_state(payload: dict[str, Any], db_path: Path | None = None) -> str:
             stmts.append((
                 """
                 INSERT INTO document_lines (
-                    id, document_id, line_order, product_id, sku, name, unit,
+                    id, document_id, line_order, product_id, sku, name, alt_name, unit,
                     qty, unit_price, cost_basis_price, manual_price, total,
                     system_qty, actual_qty, diff_qty, diff_value,
                     warehouse_id, location_text, to_location_text, note
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     str(ln.get("id") or f"{doc_id}_ln_{l_idx}"),
@@ -517,6 +530,7 @@ def write_state(payload: dict[str, Any], db_path: Path | None = None) -> str:
                     str(ln.get("productId") or ""),
                     str(ln.get("sku") or ""),
                     str(ln.get("name") or ""),
+                    str(ln.get("altName") or ""),
                     str(ln.get("unit") or ""),
                     float(ln.get("qty") or 0),
                     float(ln.get("unitPrice") or 0),

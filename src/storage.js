@@ -112,6 +112,9 @@
         return p;
       });
     }
+    products = products.map(function (p) {
+      return Object.assign({ altName: '' }, p || {}, { altName: String((p && p.altName) || '') });
+    });
     return {
       schemaVersion: SCHEMA_VERSION,
       updatedAt: s.updatedAt || new Date().toISOString(),

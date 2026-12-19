@@ -66,7 +66,7 @@
         if (uiState.alertFilter === 'LOW' && r.alert.code !== 'LOW') return false;
         if (uiState.alertFilter === 'SAFE' && r.alert.code !== 'SAFE') return false;
         if (searchNorm) {
-          const hay = KhoUtils.normalizeText(`${r.product.sku} ${r.product.name} ${r.product.locationShelf || ''} ${r.product.locationBox || ''}`);
+          const hay = KhoUtils.normalizeText(`${r.product.sku} ${r.product.name} ${r.product.altName || ''} ${r.product.locationShelf || ''} ${r.product.locationBox || ''}`);
           if (!hay.includes(searchNorm)) return false;
         }
         return true;
@@ -157,7 +157,7 @@
               <select class="select select-sm" id="dash-wh-select" style="width:165px">${whOptions}</select>
               <div class="search-wrap">
                 ${KhoIcons.svg('search', 14)}
-                <input class="input input-sm" id="dash-search" placeholder="Tìm mã, tên hàng..." value="${e(uiState.search)}" style="width:185px" />
+                <input class="input input-sm" id="dash-search" placeholder="Tìm mã, tên kỹ thuật, tên truyền thống..." value="${e(uiState.search)}" style="width:225px" />
               </div>
             </div>
           </div>
@@ -167,7 +167,8 @@
               <thead>
                 <tr>
                   <th>Mã hàng</th>
-                  <th>Tên hàng</th>
+                  <th style="min-width:130px">Tên kỹ thuật</th>
+                  <th style="min-width:120px">Tên truyền thống</th>
                   <th class="tc">ĐVT</th>
                   <th>Kho / Vị trí</th>
                   <th class="tr">Tồn</th>
@@ -177,13 +178,14 @@
               </thead>
               <tbody>
                 ${filteredRows.length === 0 ? `
-                  <tr><td colspan="7" class="tc muted" style="padding:20px">Không có mặt hàng nào.</td></tr>
+                  <tr><td colspan="8" class="tc muted" style="padding:20px">Không có mặt hàng nào.</td></tr>
                 ` : dashPg.items.map(function (r) {
                   const p = r.product;
                   return `
                     <tr class="${r.alert.rowClass}">
                       <td><button class="sku-link" data-stockcard="${e(p.id)}">${e(p.sku)}</button></td>
                       <td class="fw-600">${e(p.name)}</td>
+                      <td>${p.altName ? e(p.altName) : '<span class="muted">—</span>'}</td>
                       <td class="tc">${e(p.unit)}</td>
                       <td>${e(r.warehouseName)} · <span class="muted">${e(KhoUtils.formatLocation(p))}</span></td>
                       <td class="tr fw-700" style="color:${r.alert.code === 'CRITICAL' ? '#dc2626' : r.alert.code === 'LOW' ? '#b45309' : '#0f172a'}">${KhoUtils.formatQty(r.qty)}</td>

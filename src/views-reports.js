@@ -107,7 +107,8 @@
                 <tr class="tier-1">
                   <th rowspan="2" style="width:42px">STT</th>
                   <th rowspan="2" style="min-width:110px">Mã hàng</th>
-                  <th rowspan="2" style="min-width:210px">Tên hàng</th>
+                  <th rowspan="2" style="min-width:180px">Tên kỹ thuật</th>
+                  <th rowspan="2" style="min-width:150px">Tên truyền thống</th>
                   <th rowspan="2" style="width:64px">ĐVT</th>
                   <th colspan="2" class="col-open">Tồn đầu</th>
                   <th colspan="2" class="col-in">Nhập</th>
@@ -128,7 +129,7 @@
               </thead>
               <tbody>
                 ${report.rows.length === 0 ? `
-                  <tr><td colspan="13" class="tc muted" style="padding:26px">Không có mặt hàng nào khớp bộ lọc báo cáo.</td></tr>
+                  <tr><td colspan="14" class="tc muted" style="padding:26px">Không có mặt hàng nào khớp bộ lọc báo cáo.</td></tr>
                 ` : nxtPg.items.map(function (r, idx) {
                   const p = r.product;
                   return `
@@ -136,6 +137,7 @@
                       <td class="tc muted">${nxtPg.startIdx + idx + 1}</td>
                       <td class="mono fw-700" style="color:var(--primary)">${e(p.sku)}</td>
                       <td class="fw-600">${e(p.name)}</td>
+                      <td>${p.altName ? e(p.altName) : '<span class="muted">—</span>'}</td>
                       <td class="tc">${e(p.unit)}</td>
                       <td class="tr">${KhoUtils.formatQty(r.openQty)}</td>
                       <td class="tr muted">${r.openQty > 0 ? KhoUtils.formatMoney(r.openPrice) : '0'}</td>
@@ -151,7 +153,7 @@
               </tbody>
               <tfoot>
                 <tr class="total-row">
-                  <td colspan="4" class="tc">TỔNG CỘNG (${report.rows.length} mã hàng)</td>
+                  <td colspan="5" class="tc">TỔNG CỘNG (${report.rows.length} mã hàng)</td>
                   <td class="tr">${KhoUtils.formatQty(report.totals.openQty)}</td>
                   <td class="tc muted">—</td>
                   <td class="tr" style="color:#059669">${KhoUtils.formatQty(report.totals.inQty)}</td>
@@ -267,6 +269,7 @@
         <div class="alert-banner alert-info" style="justify-content:space-between;flex-wrap:wrap">
           <div>
             <div style="font-size:14.5px;font-weight:700">${e(p.sku || '')} — ${e(p.name || '')}</div>
+            ${p.altName ? `<div style="font-size:12.5px;color:#334155">Tên truyền thống: <strong>${e(p.altName)}</strong></div>` : ''}
             <div style="font-size:12px">ĐVT: <strong>${e(p.unit || '')}</strong> · Vị trí: <strong>${e(KhoUtils.formatLocation(p))}</strong> ${p.locationNote ? `(${e(p.locationNote)})` : ''}</div>
           </div>
           <div class="toolbar-group">
