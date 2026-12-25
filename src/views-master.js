@@ -57,8 +57,9 @@
     const filtered = (state.products || []).filter(function (p) {
       if (uiState.whFilter !== 'ALL' && p.defaultWarehouseId !== uiState.whFilter) return false;
       if (searchNorm) {
+        const whName = (warehousesById[p.defaultWarehouseId] || {}).name || '';
         const hay = KhoUtils.normalizeText(
-          `${p.sku} ${p.name} ${p.altName || ''} ${p.unit} ${p.locationShelf || ''} ${p.locationBox || ''} ${p.locationNote || ''}`
+          `${p.sku} ${p.name} ${p.altName || ''} ${p.unit} ${whName} ${p.locationShelf || ''} ${p.locationBox || ''} ${p.locationNote || ''}`
         );
         if (!hay.includes(searchNorm)) return false;
       }
@@ -211,7 +212,7 @@
     });
   }
 
-  function openProductModal(ctx, existing) {
+  function openProductModal(ctx, existing, presetWarehouseId) {
     const e = KhoUtils.escapeHTML;
     const state = ctx.state;
     const isEdit = !!existing;
@@ -226,7 +227,7 @@
       minStock: globalDefs.minStock,
       warningStock: globalDefs.warningStock,
       criticalStock: globalDefs.criticalStock,
-      defaultWarehouseId: (state.warehouses[0] && state.warehouses[0].id) || '',
+      defaultWarehouseId: presetWarehouseId || (state.warehouses[0] && state.warehouses[0].id) || '',
       locationShelf: '',
       locationBox: '',
       locationNote: '',
@@ -1208,6 +1209,7 @@
 
     const obState = uiState.opening || (uiState.opening = {
       warehouseId: warehouses[0].id,
+      prodWhFilter: 'MATCH_CUR',
       search: '',
       onlyNonZero: false,
       page: 1,
@@ -1215,6 +1217,7 @@
       hydratedTemp: false,
     });
     if (!obState.draftByWh) obState.draftByWh = {};
+    if (!obState.prodWhFilter) obState.prodWhFilter = 'MATCH_CUR';
 
     if (!obState.hydratedTemp) {
       const savedTemp = readOpeningTempDraft();
@@ -1265,10 +1268,20 @@
       });
     }
 
+    const warehousesById = {};
+    warehouses.forEach(function (w) { warehousesById[w.id] = w; });
+
     const whOptions = warehouses.map(function (w) {
       const isDirtyWh = obState.draftByWh[w.id] && obState.draftByWh[w.id].dirty;
       return `<option value="${e(w.id)}" ${obState.warehouseId === w.id ? 'selected' : ''}>${e(w.name)}${isDirtyWh ? ' • (chưa lưu)' : ''}</option>`;
     }).join('');
+
+    const prodWhFilterOptions = [
+      `<option value="MATCH_CUR" ${obState.prodWhFilter === 'MATCH_CUR' ? 'selected' : ''}>Đúng kho / hãng đang chọn</option>`,
+      `<option value="ALL" ${obState.prodWhFilter === 'ALL' ? 'selected' : ''}>Tất cả kho / hãng</option>`,
+    ].concat(warehouses.map(function (w) {
+      return `<option value="${e(w.id)}" ${obState.prodWhFilter === w.id ? 'selected' : ''}>${e(w.name)}</option>`;
+    })).join('');
 
     const searchNorm = KhoUtils.normalizeText(obState.search || '');
     const products = state.products || [];
@@ -1295,8 +1308,14 @@
       const entry = curDraft.lines[p.id];
       const q = entry ? (Number(entry.qty) || 0) : 0;
       if (obState.onlyNonZero && q <= 0) return false;
+      if (obState.prodWhFilter === 'MATCH_CUR') {
+        if (p.defaultWarehouseId !== obState.warehouseId && q <= 0) return false;
+      } else if (obState.prodWhFilter !== 'ALL') {
+        if (p.defaultWarehouseId !== obState.prodWhFilter) return false;
+      }
       if (searchNorm) {
-        const hay = KhoUtils.normalizeText(`${p.sku} ${p.name} ${p.altName || ''} ${p.unit} ${p.locationShelf || ''} ${p.locationBox || ''}`);
+        const whName = (warehousesById[p.defaultWarehouseId] || {}).name || '';
+        const hay = KhoUtils.normalizeText(`${p.sku} ${p.name} ${p.altName || ''} ${p.unit} ${whName} ${p.locationShelf || ''} ${p.locationBox || ''}`);
         if (!hay.includes(searchNorm)) return false;
       }
       return true;
@@ -1313,7 +1332,7 @@
     container.innerHTML = `
       <div class="panel">
         <div class="panel-header">
-          <h2 class="panel-title">${KhoIcons.svg('clipboardCheck', 17)}<span>Bảng nhập Số dư đầu kỳ</span></h2>
+          <h2 class="panel-title">${KhoIcons.svg('clipboardCheck', 17)}<span>Bảng nhập Số dư đầu kỳ (${filtered.length}/${products.length})</span></h2>
           <div class="toolbar-group">
             <button class="btn btn-sm" id="ob-add-wh">${KhoIcons.svg('warehouse', 14)} Thêm kho mới</button>
             <button class="btn btn-sm" id="ob-add-product">${KhoIcons.svg('plus', 14)} Thêm mặt hàng</button>
@@ -1323,19 +1342,23 @@
         <div class="panel-body">
           <div class="toolbar" style="background:#f8fafc;padding:10px 12px;border-radius:8px;border:1px solid var(--border)">
             <div class="toolbar-group">
-              <div class="field" style="width:205px">
-                <label class="field-label">Kho hàng</label>
+              <div class="field" style="width:195px">
+                <label class="field-label">Kho nhập số dư</label>
                 <select class="select select-sm" id="ob-wh">${whOptions}</select>
               </div>
-              <div class="field" style="width:150px">
+              <div class="field" style="width:195px">
+                <label class="field-label">Phân loại kho / hãng</label>
+                <select class="select select-sm" id="ob-prod-wh">${prodWhFilterOptions}</select>
+              </div>
+              <div class="field" style="width:145px">
                 <label class="field-label">Ngày chốt đầu kỳ</label>
                 <input class="input input-sm" type="date" id="ob-date" value="${e(curDraft.docDate)}" />
               </div>
-              <div class="field" style="width:230px">
+              <div class="field" style="width:215px">
                 <label class="field-label">Tìm mã / tên hàng</label>
                 <div class="search-wrap">
                   ${KhoIcons.svg('search', 14)}
-                  <input class="input input-sm" id="ob-search" placeholder="Mã hàng, tên hàng..." value="${e(obState.search)}" />
+                  <input class="input input-sm" id="ob-search" placeholder="Mã, tên kỹ thuật, truyền thống..." value="${e(obState.search)}" />
                 </div>
               </div>
             </div>
@@ -1371,18 +1394,20 @@
                   <th style="min-width:130px">Tên kỹ thuật</th>
                   <th style="min-width:120px">Tên truyền thống</th>
                   <th class="tc" style="width:68px">ĐVT</th>
-                  <th class="tr" style="width:125px">SL đầu kỳ</th>
-                  <th class="tr" style="width:145px">Đơn giá đầu kỳ</th>
-                  <th class="tr" style="width:145px">Thành tiền</th>
-                  <th style="width:170px">Ghi chú</th>
+                  <th style="min-width:125px">Kho / Hãng</th>
+                  <th class="tr" style="width:115px">SL đầu kỳ</th>
+                  <th class="tr" style="width:135px">Đơn giá đầu kỳ</th>
+                  <th class="tr" style="width:135px">Thành tiền</th>
+                  <th style="width:155px">Ghi chú</th>
                 </tr>
               </thead>
               <tbody>
                 ${products.length === 0 ? `
-                  <tr><td colspan="9" class="tc muted" style="padding:26px">Chưa có mặt hàng nào. Bấm <strong>+ Thêm mặt hàng</strong> ở trên để tạo hàng hóa trước.</td></tr>
+                  <tr><td colspan="10" class="tc muted" style="padding:26px">Chưa có mặt hàng nào. Bấm <strong>+ Thêm mặt hàng</strong> ở trên để tạo hàng hóa trước.</td></tr>
                 ` : filtered.length === 0 ? `
-                  <tr><td colspan="9" class="tc muted" style="padding:22px">Không có mặt hàng nào khớp bộ lọc.</td></tr>
+                  <tr><td colspan="10" class="tc muted" style="padding:22px">Chưa có mặt hàng nào thuộc phân loại kho/hãng này. Đổi mục <strong>Phân loại kho / hãng → Tất cả kho / hãng</strong> hoặc bấm <strong>+ Thêm mặt hàng</strong>.</td></tr>
                 ` : pg.items.map(function (p, idx) {
+                  const whObj = warehousesById[p.defaultWarehouseId];
                   const d = curDraft.lines[p.id];
                   const qtyVal = d && d.qty > 0 ? d.qty : '';
                   const priceVal = d ? d.unitPrice : (p.refImportPrice || 0);
@@ -1395,6 +1420,7 @@
                       <td class="fw-600">${e(p.name)}</td>
                       <td>${p.altName ? e(p.altName) : '<span class="muted">—</span>'}</td>
                       <td class="tc">${e(p.unit)}</td>
+                      <td>${e(whObj ? whObj.name : '—')}</td>
                       <td>
                         <input class="input input-sm num ob-qty" type="number" min="0" step="any"
                           data-pid="${e(p.id)}" value="${qtyVal}" placeholder="0" />
@@ -1516,6 +1542,15 @@
       };
     }
 
+    const prodWhSel = container.querySelector('#ob-prod-wh');
+    if (prodWhSel) {
+      prodWhSel.onchange = function () {
+        obState.prodWhFilter = prodWhSel.value;
+        obState.page = 1;
+        ctx.rerender();
+      };
+    }
+
     const dateInp = container.querySelector('#ob-date');
     if (dateInp) {
       dateInp.onchange = function () {
@@ -1548,7 +1583,7 @@
     };
 
     container.querySelector('#ob-add-product').onclick = function () {
-      openProductModal(ctx, null);
+      openProductModal(ctx, null, obState.warehouseId);
     };
 
     container.querySelectorAll('[data-ob-stock]').forEach(function (btn) {
